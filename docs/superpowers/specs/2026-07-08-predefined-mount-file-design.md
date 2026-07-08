@@ -72,11 +72,13 @@ identically inside the container and on the host.
 Constraints (each a file error):
 
 - `&` requires a relative `src`. `&` with an absolute `src` is a file error.
-- A relative `src` or `&` that resolves to a path **inside** the workspace
-  (e.g. `"./tools"` -> `/<dirname>/tools`) is a file error: it is already part
-  of the mounted workspace. Use an explicit `dest` if a distinct mount is
-  intended.
-- A relative `src` or `&` that resolves **above** the container root
+- Any **workspace-relative resolution** (`&`, or a relative `dest`) that
+  resolves to a path **inside** the workspace (e.g. `"./tools"` ->
+  `/<dirname>/tools`) is a file error: it is already part of the mounted
+  workspace. Use an explicit absolute `dest` if a distinct mount is intended.
+  An absolute `dest` is the user's explicit choice and is not subject to this
+  check (only its collisions are).
+- Any workspace-relative resolution that resolves **above** the container root
   (e.g. `"../../x"` from a top-level workspace) is a file error.
 - After resolution, every `dest` must be an absolute container path.
 

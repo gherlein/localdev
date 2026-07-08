@@ -6,3 +6,6 @@ external-preexist/
 .envrc
 bin/
 .llm/
+# Predefined mount file: typically holds host-specific absolute paths, so it is
+# not committed. Files using only relative paths are safe to commit if desired.
+.localdev-mounts.toml

@@ -23,7 +23,7 @@ ifeq ($(ARCH),arm64)
 endif
 
 .PHONY: help all default full build build-full no-cache no-cache-default no-cache-full
-.PHONY: publish publish-local publish-only publish-full publish-full-local publish-all pull pull-full run run-full install install-scripts pre login
+.PHONY: publish publish-local publish-only publish-full publish-full-local publish-all pull pull-full run run-full install install-scripts pre login test
 
 help:
 	@echo "Available targets:"
@@ -56,6 +56,9 @@ help:
 	@echo "  run            - Run default container (localdev)"
 	@echo "  run-full       - Run full container (localfull)"
 	@echo ""
+	@echo "Test targets:"
+	@echo "  test           - Run launcher mount-collection tests (no podman needed)"
+	@echo ""
 	@echo "Install targets:"
 	@echo "  install        - Install launchers from local files (requires repo clone)"
 	@echo "  install-scripts - Extract launchers from container image (no clone needed)"
@@ -65,6 +68,9 @@ help:
 	@echo "Variables:"
 	@echo "  VERSION        - Image tag (default: latest). Example: make build VERSION=v1.0.0"
 	@echo "                   When VERSION is not 'latest', both VERSION and latest tags are created/pushed"
+
+test:
+	bash tests/test-mounts.sh
 
 all: build build-full
 
@@ -236,7 +242,7 @@ run-full:
 	podman run --rm -it -v "$(shell pwd):/workspace" $(IMAGE_FULL):$(VERSION) bash
 
 login:
-	podman login $(REGISTRY)
+	echo "$$GH_TOKEN" | podman login $(REGISTRY) -u $(REPO) --password-stdin
 
 pre:
 	sudo apt-get -y install podman

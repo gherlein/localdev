@@ -6,7 +6,7 @@ set -e
 
 REPO_URL="https://raw.githubusercontent.com/gherlein/localdev/main"
 INSTALL_DIR="${HOME}/bin"
-SCRIPTS=("localdev" "localdevnet" "localfull" "localdevpull")
+SCRIPTS=("localdev" "localdevnet" "localfull" "localdevpull" "localdev-mounts.sh")
 
 echo "Installing localdev launcher scripts to ${INSTALL_DIR}..."
 

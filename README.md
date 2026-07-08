@@ -738,11 +738,55 @@ export LOCALDEV_MOUNTS="/home/user/reference;rw:/home/user/shared-output"
 ./localdev
 ```
 
-#### Combining Both Methods
+#### Method 3: Predefined Mount File (`.localdev-mounts.toml`)
+
+Drop a `.localdev-mounts.toml` file in the directory you launch from. If present, its
+folders are mounted automatically every time you start a launcher there — no CLI flags or
+environment variables needed. This is the way to record a stable, per-project set of mounts.
+
+The file has one section per mode; each entry is `source = destination`, where `source` is
+the host folder and `destination` is the container path:
+
+```toml
+[read-only]
+"/home/user/shared/docs" = "/external/docs"   # absolute source, absolute container path
+"../sibling-repo"        = "&"                 # relative source, mirror layout -> /sibling-repo
+
+[read-write]
+"/home/user/build-cache" = "/external/cache"
+"../notes"               = "&"
+```
+
+- **`source`** is absolute, or relative to the launch directory. Device paths (`/dev/*`) are
+  not allowed here — use the CLI or environment variable for device passthrough.
+- **`destination`** is an absolute container path; or a path relative to the workspace mount
+  (`/<directory-name>`); or the shorthand **`&`**, which mirrors a *relative* source's layout
+  under the container so the same relative path resolves inside and out (e.g. with workspace
+  `/myproject`, `"../sibling-repo" = "&"` mounts at `/sibling-repo`).
+- Intermediate destination folders are created automatically.
+
+Unlike CLI and environment mounts (which skip bad entries with a warning), **any problem in
+the mount file is fatal** — the launcher aborts before starting the container. That includes
+malformed TOML, a missing/unreadable source, `&` with an absolute source, a destination that
+lands inside the workspace or above the container root, the same source in both sections, and
+any destination that collides with another mount or a managed path (the workspace,
+`/home/developer/*`, `/ssh-agent`, `/external/dotfiles`).
+
+Because the file usually contains host-specific absolute paths, add it to your project's
+`.gitignore`. A file that uses only relative paths and `&` is portable and safe to commit.
+
+Requires `python3` with `tomllib` (Python 3.11+) on the host to parse the file.
+
+#### Combining Methods
+
+All three sources apply together as a union — CLI arguments, `LOCALDEV_MOUNTS`, and
+`.localdev-mounts.toml`. No source overrides another; if any two mounts resolve to the same
+container path, the launcher aborts and names both.
 
 ```bash
 export LOCALDEV_MOUNTS="/home/user/common-libs"
 ./localdev -rw /home/user/project-specific-output
+# plus whatever .localdev-mounts.toml defines in this directory
 ```
 
 #### The `~/mounts` File

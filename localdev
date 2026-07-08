@@ -3,139 +3,18 @@
 
 DIR_NAME=$(basename "$(pwd)")
 
-VOLUME_MOUNTS=()
-DEVICE_MOUNTS=()
-MOUNT_ERRORS=0
-MOUNTS_CONTENT="# localdev mount map\n# HOST PATH -> CONTAINER PATH (mode)\n"
-
-add_device_mount() {
-  local path="$1"
-  if [[ ! -e "$path" ]]; then
-    echo "Warning: Skipping non-existent device '$path'" >&2
-    return 1
-  fi
-  if [[ ! -c "$path" && ! -b "$path" ]]; then
-    echo "Warning: '$path' is not a device file (not char or block device)" >&2
-    return 1
-  fi
-  if [[ ! -r "$path" ]]; then
-    echo "Warning: Skipping unreadable device '$path' (permission denied)" >&2
-    ((MOUNT_ERRORS++))
-    return 1
-  fi
-  DEVICE_MOUNTS+=("--device" "$path")
-  echo "Device passthrough:    $path" >&2
-}
-
-resolve_path() {
-  local path="$1"
-  if [[ ! "$path" = /* ]]; then
-    path="$(cd "$(dirname "$path")" 2>/dev/null && pwd)/$(basename "$path")"
-    if [[ $? -ne 0 ]]; then
-      echo "Warning: Cannot resolve path '$1'" >&2
-      return 1
-    fi
-  fi
-  if [[ ! -d "$path" ]]; then
-    echo "Warning: Skipping non-existent directory '$path'" >&2
-    return 1
-  fi
-  if command -v realpath >/dev/null 2>&1; then
-    path=$(realpath "$path" 2>/dev/null) || path=$(python3 -c "import os; print(os.path.realpath('$path'))" 2>/dev/null)
-  else
-    path=$(python3 -c "import os; print(os.path.realpath('$path'))" 2>/dev/null)
-  fi
-  if [[ -z "$path" ]]; then
-    echo "Warning: Cannot normalize path '$1'" >&2
-    return 1
-  fi
-  echo "$path"
-}
-
-add_ro_mount() {
-  local path
-  path=$(resolve_path "$1") || return 1
-  if [[ ! -r "$path" ]]; then
-    echo "Warning: Skipping unreadable directory '$path' (permission denied)" >&2
-    ((MOUNT_ERRORS++))
-    return 1
-  fi
-  local dir_name
-  dir_name=$(basename "$path")
-  VOLUME_MOUNTS+=("-v" "${path}:/external/${dir_name}:ro")
-  echo "Mounting (read-only):  $path -> /external/${dir_name}" >&2
-  MOUNTS_CONTENT+="$path -> /external/${dir_name} (read-only)\n"
-}
-
-add_rw_mount() {
-  local path
-  path=$(resolve_path "$1") || return 1
-  if [[ ! -r "$path" ]]; then
-    echo "Warning: Skipping unreadable directory '$path' (permission denied)" >&2
-    ((MOUNT_ERRORS++))
-    return 1
-  fi
-  local dir_name
-  dir_name=$(basename "$path")
-  VOLUME_MOUNTS+=("-v" "${path}:/external/${dir_name}:rw")
-  echo "Mounting (read-write): $path -> /external/${dir_name}" >&2
-  MOUNTS_CONTENT+="$path -> /external/${dir_name} (read-write)\n"
-}
-
-# Process command-line arguments.
-# Flags: -rw <path> mounts read-write, -ro <path> or bare <path> mounts read-only.
-# /dev/* paths are always treated as device passthroughs regardless of flag.
-args=("$@")
-i=0
-while [[ $i -lt ${#args[@]} ]]; do
-  arg="${args[$i]}"
-  if [[ "$arg" == "-rw" || "$arg" == "-ro" ]]; then
-    ((i++))
-    if [[ $i -ge ${#args[@]} ]]; then
-      echo "Error: $arg requires a path argument" >&2
-      exit 1
-    fi
-    next="${args[$i]}"
-    if [[ "$next" == /dev/* ]]; then
-      add_device_mount "$next"
-    elif [[ "$arg" == "-rw" ]]; then
-      add_rw_mount "$next"
-    else
-      add_ro_mount "$next"
-    fi
-  elif [[ "$arg" == /dev/* ]]; then
-    add_device_mount "$arg"
-  else
-    add_ro_mount "$arg"
-  fi
-  ((i++))
-done
-
-# Process LOCALDEV_MOUNTS environment variable.
-# Format: semicolon-separated entries. Prefix with rw: for read-write, ro: or no prefix for read-only.
-# Example: export LOCALDEV_MOUNTS="rw:/path/to/writable;/path/to/readonly"
-if [[ -n "$LOCALDEV_MOUNTS" ]]; then
-  IFS=';' read -ra MOUNT_PATHS <<< "$LOCALDEV_MOUNTS"
-  for entry in "${MOUNT_PATHS[@]}"; do
-    entry=$(echo "$entry" | xargs)
-    [[ -z "$entry" ]] && continue
-    if [[ "$entry" == rw:* ]]; then
-      path="${entry#rw:}"
-      if [[ "$path" == /dev/* ]]; then
-        add_device_mount "$path"
-      else
-        add_rw_mount "$path"
-      fi
-    else
-      path="${entry#ro:}"
-      if [[ "$path" == /dev/* ]]; then
-        add_device_mount "$path"
-      else
-        add_ro_mount "$path"
-      fi
-    fi
-  done
+# Mount collection (CLI args, LOCALDEV_MOUNTS, and .localdev-mounts.toml) lives in the shared
+# library so all three launchers stay in sync. It populates VOLUME_MOUNTS, DEVICE_MOUNTS,
+# MOUNTS_CONTENT, and MOUNT_ERRORS, aborting on any mount-file error or target collision.
+LOCALDEV_LIB="$(dirname "$(readlink -f "$0")")/localdev-mounts.sh"
+if [[ ! -f "$LOCALDEV_LIB" ]]; then
+  echo "Error: required library not found: $LOCALDEV_LIB" >&2
+  echo "       Reinstall the localdev launchers to restore it." >&2
+  exit 1
 fi
+source "$LOCALDEV_LIB"
+
+collect_mounts "localdev" "$DIR_NAME" "$@"
 
 if [[ ! -r "$(pwd)" ]]; then
   echo "Error: Current directory is not readable. Cannot mount workspace." >&2
@@ -383,6 +262,7 @@ podman run -it --rm \
   -e HOST_UID=$(id -u) \
   -e HOST_GID=$(id -g) \
   -e HOST_HOME="$HOME" \
+  -e HOST_USER="$(id -un)" \
   -e WORKSPACE="/${DIR_NAME}" \
   -w "/${DIR_NAME}" \
   ghcr.io/gherlein/localdev:latest \

@@ -1,0 +1,398 @@
+#!/bin/bash
+# localdev-mounts.sh - shared mount-collection logic for the localdev launchers.
+#
+# Sourced by localdev, localdevnet, and localfull. The single entry point
+# collect_mounts() populates these globals, which the launcher then passes to
+# podman:
+#
+#   VOLUME_MOUNTS   array of "-v host:container:mode" arguments
+#   DEVICE_MOUNTS   array of "--device path" arguments
+#   MOUNTS_CONTENT  the in-container ~/mounts map (printf %b string)
+#   MOUNT_ERRORS    count of non-fatal skipped mounts (CLI/env only)
+#
+# Mounts come from three sources, applied as a union: CLI arguments, the
+# LOCALDEV_MOUNTS environment variable, and a .localdev-mounts.toml file in the
+# launch directory. Every mount claims one container-side target; two mounts
+# resolving to the same target is always fatal.
+
+MOUNT_FILE_NAME=".localdev-mounts.toml"
+
+# Container paths the launchers manage themselves. A user mount may not target
+# any of these (nor the workspace, which is reserved dynamically). Reserving the
+# full set unconditionally keeps the rule identical across all three launchers,
+# even when a given launcher does not mount every one.
+RESERVED_TARGETS=(
+  /home/developer/.claude
+  /home/developer/.opencode
+  /home/developer/.pi
+  /home/developer/pi-agent
+  /home/developer/.kit
+  /home/developer/.kit.yml
+  /home/developer/bin
+  /home/developer/.npm
+  /home/developer/.ssh
+  /home/developer/mounts
+  /ssh-agent
+  /external/dotfiles
+)
+
+declare -A USED_TARGETS
+
+# register_target claims a container-side target for a source, aborting the
+# launch if it is already claimed. Collisions are unrecoverable: two host
+# directories cannot occupy the same container path.
+register_target() {
+  local target="$1"
+  local desc="$2"
+  if [[ -n "${USED_TARGETS[$target]:-}" ]]; then
+    echo "Error: mount target collision on '$target'" >&2
+    echo "       requested by:     $desc" >&2
+    echo "       already used by:  ${USED_TARGETS[$target]}" >&2
+    exit 1
+  fi
+  USED_TARGETS["$target"]="$desc"
+}
+
+add_device_mount() {
+  local path="$1"
+  if [[ ! -e "$path" ]]; then
+    echo "Warning: Skipping non-existent device '$path'" >&2
+    return 1
+  fi
+  if [[ ! -c "$path" && ! -b "$path" ]]; then
+    echo "Warning: '$path' is not a device file (not char or block device)" >&2
+    return 1
+  fi
+  if [[ ! -r "$path" ]]; then
+    echo "Warning: Skipping unreadable device '$path' (permission denied)" >&2
+    ((MOUNT_ERRORS++))
+    return 1
+  fi
+  DEVICE_MOUNTS+=("--device" "$path")
+  echo "Device passthrough:    $path" >&2
+}
+
+resolve_path() {
+  local path="$1"
+  if [[ ! "$path" = /* ]]; then
+    path="$(cd "$(dirname "$path")" 2>/dev/null && pwd)/$(basename "$path")"
+    if [[ $? -ne 0 ]]; then
+      echo "Warning: Cannot resolve path '$1'" >&2
+      return 1
+    fi
+  fi
+  if [[ ! -d "$path" ]]; then
+    echo "Warning: Skipping non-existent directory '$path'" >&2
+    return 1
+  fi
+  if command -v realpath >/dev/null 2>&1; then
+    path=$(realpath "$path" 2>/dev/null) || path=$(python3 -c "import os; print(os.path.realpath('$path'))" 2>/dev/null)
+  else
+    path=$(python3 -c "import os; print(os.path.realpath('$path'))" 2>/dev/null)
+  fi
+  if [[ -z "$path" ]]; then
+    echo "Warning: Cannot normalize path '$1'" >&2
+    return 1
+  fi
+  echo "$path"
+}
+
+add_ro_mount() {
+  local path
+  path=$(resolve_path "$1") || return 1
+  if [[ ! -r "$path" ]]; then
+    echo "Warning: Skipping unreadable directory '$path' (permission denied)" >&2
+    ((MOUNT_ERRORS++))
+    return 1
+  fi
+  local dir_name
+  dir_name=$(basename "$path")
+  local target="/external/${dir_name}"
+  register_target "$target" "CLI/env read-only mount of $path"
+  VOLUME_MOUNTS+=("-v" "${path}:${target}:ro")
+  echo "Mounting (read-only):  $path -> ${target}" >&2
+  MOUNTS_CONTENT+="$path -> ${target} (read-only)\n"
+}
+
+add_rw_mount() {
+  local path
+  path=$(resolve_path "$1") || return 1
+  if [[ ! -r "$path" ]]; then
+    echo "Warning: Skipping unreadable directory '$path' (permission denied)" >&2
+    ((MOUNT_ERRORS++))
+    return 1
+  fi
+  local dir_name
+  dir_name=$(basename "$path")
+  local target="/external/${dir_name}"
+  register_target "$target" "CLI/env read-write mount of $path"
+  VOLUME_MOUNTS+=("-v" "${path}:${target}:rw")
+  echo "Mounting (read-write): $path -> ${target}" >&2
+  MOUNTS_CONTENT+="$path -> ${target} (read-write)\n"
+}
+
+# _process_cli_mounts parses the launcher's positional arguments.
+# Flags: -rw <path> mounts read-write, -ro <path> or bare <path> mounts read-only.
+# /dev/* paths are always treated as device passthroughs regardless of flag.
+_process_cli_mounts() {
+  local args=("$@")
+  local i=0
+  while [[ $i -lt ${#args[@]} ]]; do
+    local arg="${args[$i]}"
+    if [[ "$arg" == "-rw" || "$arg" == "-ro" ]]; then
+      ((i++))
+      if [[ $i -ge ${#args[@]} ]]; then
+        echo "Error: $arg requires a path argument" >&2
+        exit 1
+      fi
+      local next="${args[$i]}"
+      if [[ "$next" == /dev/* ]]; then
+        add_device_mount "$next"
+      elif [[ "$arg" == "-rw" ]]; then
+        add_rw_mount "$next"
+      else
+        add_ro_mount "$next"
+      fi
+    elif [[ "$arg" == /dev/* ]]; then
+      add_device_mount "$arg"
+    else
+      add_ro_mount "$arg"
+    fi
+    ((i++))
+  done
+}
+
+# _process_env_mounts parses the LOCALDEV_MOUNTS environment variable.
+# Format: semicolon-separated entries. Prefix with rw: for read-write, ro: or no prefix for read-only.
+# Example: export LOCALDEV_MOUNTS="rw:/path/to/writable;/path/to/readonly"
+_process_env_mounts() {
+  [[ -n "$LOCALDEV_MOUNTS" ]] || return 0
+  local MOUNT_PATHS entry path
+  IFS=';' read -ra MOUNT_PATHS <<< "$LOCALDEV_MOUNTS"
+  for entry in "${MOUNT_PATHS[@]}"; do
+    entry=$(echo "$entry" | xargs)
+    [[ -z "$entry" ]] && continue
+    if [[ "$entry" == rw:* ]]; then
+      path="${entry#rw:}"
+      if [[ "$path" == /dev/* ]]; then
+        add_device_mount "$path"
+      else
+        add_rw_mount "$path"
+      fi
+    else
+      path="${entry#ro:}"
+      if [[ "$path" == /dev/* ]]; then
+        add_device_mount "$path"
+      else
+        add_ro_mount "$path"
+      fi
+    fi
+  done
+}
+
+# _resolve_file_src resolves and validates a mount-file source path, hard-failing
+# (rather than warn-and-skip) since a broken predefined mount must stop the launch.
+_resolve_file_src() {
+  local raw="$1"
+  local path
+  path=$(resolve_path "$raw") || {
+    echo "Error: mount file source not found or not a directory: '$raw'" >&2
+    exit 1
+  }
+  if [[ ! -r "$path" ]]; then
+    echo "Error: mount file source not readable: '$path'" >&2
+    exit 1
+  fi
+  echo "$path"
+}
+
+_add_file_mount() {
+  local mode="$1"
+  local rawsrc="$2"
+  local target="$3"
+  local path
+  path=$(_resolve_file_src "$rawsrc") || exit 1
+  register_target "$target" "mount file entry ($rawsrc)"
+  local label mode_flag
+  if [[ "$mode" == "rw" ]]; then
+    label="read-write"
+    mode_flag="rw"
+  else
+    label="read-only"
+    mode_flag="ro"
+  fi
+  VOLUME_MOUNTS+=("-v" "${path}:${target}:${mode_flag}")
+  echo "Mounting (${label}): $path -> ${target}  [mount file]" >&2
+  MOUNTS_CONTENT+="$path -> ${target} (${label})\n"
+}
+
+# _process_file_mounts parses .localdev-mounts.toml from the launch directory.
+# Any problem in a present file is fatal. The TOML is parsed host-side by
+# python3/tomllib, which emits validated "mode<TAB>src<TAB>container-dest" rows;
+# bash then resolves each host source and claims each container target.
+_process_file_mounts() {
+  local workspace="$1"
+  [[ -f "$MOUNT_FILE_NAME" ]] || return 0
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "Error: '$MOUNT_FILE_NAME' is present but python3 was not found to parse it." >&2
+    exit 1
+  fi
+
+  local rows
+  if ! rows=$(python3 - "$MOUNT_FILE_NAME" "$workspace" <<'PY'
+import sys
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    sys.stderr.write(
+        "Error: parsing %s needs Python 3.11+ (tomllib); this python3 is too old.\n"
+        % sys.argv[1]
+    )
+    sys.exit(1)
+
+path = sys.argv[1]
+workspace = sys.argv[2]
+
+
+def fail(msg):
+    sys.stderr.write("Error in %s: %s\n" % (path, msg))
+    sys.exit(1)
+
+
+def normalize_absolute(p):
+    parts = []
+    for seg in p.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            if not parts:
+                raise ValueError("escapes the container root")
+            parts.pop()
+        else:
+            parts.append(seg)
+    return "/" + "/".join(parts)
+
+
+def resolve_against_workspace(rel):
+    parts = [p for p in workspace.split("/") if p]
+    for seg in rel.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            if not parts:
+                raise ValueError("escapes the container root")
+            parts.pop()
+        else:
+            parts.append(seg)
+    return "/" + "/".join(parts)
+
+
+try:
+    with open(path, "rb") as handle:
+        data = tomllib.load(handle)
+except Exception as exc:
+    fail("malformed TOML: %s" % exc)
+
+SECTIONS = {"read-only": "ro", "read-write": "rw"}
+unexpected = [key for key in data if key not in SECTIONS]
+if unexpected:
+    fail(
+        "unexpected top-level section(s): %s (only [read-only] and [read-write] are allowed)"
+        % ", ".join(sorted(unexpected))
+    )
+
+seen_sources = {}
+rows = []
+for section, mode in SECTIONS.items():
+    table = data.get(section, {})
+    if not isinstance(table, dict):
+        fail('[%s] must contain "src" = "dest" entries' % section)
+    for src, dest in table.items():
+        if src in seen_sources:
+            fail(
+                "source %r appears in both [%s] and [%s]"
+                % (src, seen_sources[src], section)
+            )
+        seen_sources[src] = section
+        if not isinstance(dest, str):
+            fail("destination for source %r must be a string" % src)
+        if src.startswith("/dev/"):
+            fail("source %r is a device path; the mount file is for folders only" % src)
+
+        src_is_relative = not src.startswith("/")
+        derived_from_workspace = False
+        if dest == "&":
+            if not src_is_relative:
+                fail("'&' destination requires a relative source, but %r is absolute" % src)
+            try:
+                container = resolve_against_workspace(src)
+            except ValueError:
+                fail("source %r resolves above the container root" % src)
+            derived_from_workspace = True
+        elif dest.startswith("/"):
+            try:
+                container = normalize_absolute(dest)
+            except ValueError:
+                fail("destination %r escapes the container root" % dest)
+        else:
+            try:
+                container = resolve_against_workspace(dest)
+            except ValueError:
+                fail("destination %r resolves above the container root" % dest)
+            derived_from_workspace = True
+
+        if not container or container == "/":
+            fail("destination for source %r resolves to '/', which is not allowed" % src)
+
+        if derived_from_workspace and (
+            container == workspace or container.startswith(workspace + "/")
+        ):
+            fail(
+                "source %r resolves inside the workspace (%s); use an explicit absolute destination"
+                % (src, container)
+            )
+
+        rows.append("%s\t%s\t%s" % (mode, src, container))
+
+sys.stdout.write("\n".join(rows))
+if rows:
+    sys.stdout.write("\n")
+PY
+  ); then
+    echo "Error: '$MOUNT_FILE_NAME' is invalid; aborting launch." >&2
+    exit 1
+  fi
+
+  local mode rawsrc dest
+  while IFS=$'\t' read -r mode rawsrc dest; do
+    [[ -z "$mode" ]] && continue
+    _add_file_mount "$mode" "$rawsrc" "$dest"
+  done <<< "$rows"
+}
+
+# collect_mounts is the single entry point the launchers call. It initializes
+# the mount globals, reserves the managed container targets, then applies CLI,
+# environment, and file mounts in that order.
+collect_mounts() {
+  local toolname="$1"
+  local dirname="$2"
+  shift 2
+
+  VOLUME_MOUNTS=()
+  DEVICE_MOUNTS=()
+  MOUNT_ERRORS=0
+  MOUNTS_CONTENT="# ${toolname} mount map\n# HOST PATH -> CONTAINER PATH (mode)\n"
+  USED_TARGETS=()
+
+  register_target "/${dirname}" "workspace"
+  local reserved
+  for reserved in "${RESERVED_TARGETS[@]}"; do
+    USED_TARGETS["$reserved"]="reserved (managed mount)"
+  done
+
+  _process_cli_mounts "$@"
+  _process_env_mounts
+  _process_file_mounts "/${dirname}"
+}
