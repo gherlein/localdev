@@ -12,6 +12,8 @@ services:
       # Pass your host user's UID and GID to the container
       - HOST_UID=${UID:-1000}
       - HOST_GID=${GID:-1000}
+      - HOST_HOME=${HOME:-/home/developer}
+      - HOST_USER=${USER:-developer}
       - CLAUDE_CODE_THEME=light
       - SSH_AUTH_SOCK=/ssh-agent
     working_dir: /workspace

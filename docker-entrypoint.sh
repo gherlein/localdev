@@ -3,6 +3,7 @@ set -e
 
 HOST_UID=${HOST_UID:-1000}
 HOST_GID=${HOST_GID:-1000}
+HOST_USER=${HOST_USER:-developer}
 
 # Remap the developer user's UID/GID to match the host user so that files
 # written to bind-mounted volumes have the correct ownership on the host.
@@ -38,7 +39,22 @@ if [ "$(id -u)" = "0" ]; then
             fi
         done
     fi
-    exec gosu developer "$@"
+
+    # Rename the login and point its home field at the host's home path so that
+    # anything generated inside the container (whoami, $USER, $HOME, ~) matches the
+    # host and stays valid when the same artifacts run on the host. The physical
+    # directory stays at /home/developer (no usermod -m), which the HOST_HOME symlink
+    # above already backs, so bind mounts and baked-in GOPATH/PATH keep resolving.
+    if [ "$HOST_USER" != "developer" ]; then
+        groupmod -n "$HOST_USER" developer 2>/dev/null || true
+        usermod -l "$HOST_USER" -d "$HOST_HOME" developer 2>/dev/null || true
+        # The image grants NOPASSWD sudo to 'developer'; re-grant it under the new
+        # login name or sudo (used by the non-root fallback branch) would break.
+        echo "$HOST_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/localdev
+    fi
+
+    export HOME="${HOST_HOME:-/home/developer}"
+    exec gosu "$HOST_USER" "$@"
 else
     # Running as non-root (e.g. --userns=keep-id). Create the host-home symlink
     # with sudo so that absolute paths baked into config files resolve correctly.

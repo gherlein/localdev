@@ -194,6 +194,15 @@ RUN echo '# Stow dotfiles from /external/dotfiles if present (bash package handl
     echo '# Return to workspace after dotfiles may have changed directory' >> /etc/bash.bashrc && \
     echo '[[ -n "$WORKSPACE" && -d "$WORKSPACE" ]] && cd "$WORKSPACE"' >> /etc/bash.bashrc
 
+# Container identity marker for the shell prompt. Appended AFTER the dotfiles
+# sourcing block above so it wins over any PS1 the user's stowed dotfiles set.
+RUN echo '# --- localdev container indicator (must run after dotfiles sourcing) ---' >> /etc/bash.bashrc && \
+    echo 'export LOCALDEV=1' >> /etc/bash.bashrc && \
+    echo 'export container=podman' >> /etc/bash.bashrc && \
+    echo 'export debian_chroot=localdev' >> /etc/bash.bashrc && \
+    echo '__localdev_tag="\[\e[1;33m\][localdev]\[\e[0m\] "' >> /etc/bash.bashrc && \
+    echo 'case "$PS1" in *"[localdev]"*) ;; *) PS1="${__localdev_tag}${PS1}";; esac' >> /etc/bash.bashrc
+
 WORKDIR /home/developer
 
 # Install udev and USB libraries for device access
@@ -231,6 +240,13 @@ RUN for i in 1 2 3; do \
 
 # Add uv to PATH
 ENV PATH="/home/developer/.local/bin:${PATH}"
+
+# Add the host-mounted ~/bin to PATH at the container level so it is available to
+# ALL shells -- login, non-login, and the non-interactive shells that AI agents use
+# to run commands (these never source /etc/bash.bashrc, which is why tools like
+# gplogin were "command not found"). Appended at the END so container-installed
+# tools take precedence over host binaries that may target a different architecture.
+ENV PATH="${PATH}:/home/developer/bin"
 
 # Install WeasyPrint as an isolated uv tool (used by pandoc --pdf-engine=weasyprint)
 RUN /home/developer/.local/bin/uv tool install weasyprint
