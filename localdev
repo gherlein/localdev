@@ -14,6 +14,8 @@ if [[ ! -f "$LOCALDEV_LIB" ]]; then
 fi
 source "$LOCALDEV_LIB"
 
+handle_help_flag "localdev" "lightweight containerized dev environment (default; no Java, single Node LTS)" "$@"
+
 collect_mounts "localdev" "$DIR_NAME" "$@"
 
 if [[ ! -r "$(pwd)" ]]; then

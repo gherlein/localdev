@@ -1,0 +1,25 @@
+# Example .localdev-mounts.toml
+#
+# Copy this to .localdev-mounts.toml in the directory you launch localdev,
+# localdevnet, or localfull from. Every launch there mounts these folders
+# automatically -- no CLI flags or LOCALDEV_MOUNTS needed.
+#
+# source = destination, where:
+#   source       host folder: absolute, or relative to the launch directory
+#                (device paths like /dev/* are NOT allowed here -- use the CLI)
+#   destination  absolute container path, a path relative to the workspace,
+#                or "&" to mirror a relative source's layout into the container
+#
+# Any problem in this file (missing source, bad TOML, colliding destination,
+# etc.) aborts the launch. Requires python3 with tomllib (Python 3.11+).
+#
+# A file using only relative paths and "&" is portable and safe to commit.
+# One holding host-specific absolute paths should stay gitignored.
+
+[read-only]
+"/home/user/shared/docs" = "/external/docs"   # absolute host + container path
+"../sibling-repo"         = "&"                # relative host, mirror -> /sibling-repo
+
+[read-write]
+"/home/user/build-cache"  = "/external/cache"
+"../notes"                = "&"

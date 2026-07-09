@@ -14,6 +14,8 @@ if [[ ! -f "$LOCALDEV_LIB" ]]; then
 fi
 source "$LOCALDEV_LIB"
 
+handle_help_flag "localdevnet" "lightweight containerized dev environment with host networking (--network host)" "$@"
+
 collect_mounts "localdevnet" "$DIR_NAME" "$@"
 
 if [[ ! -r "$(pwd)" ]]; then

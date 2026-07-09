@@ -260,6 +260,7 @@ install:
 		echo "Warning: $(IMAGE_FULL):latest image not found, skipping localfull install (run 'make build-full' or 'make pull-full' first)"; \
 	fi
 	@cp localdevpull ~/bin && chmod +x ~/bin/localdevpull && echo "Installed localdevpull to ~/bin"
+	@cp localdev-mounts.sh ~/bin && echo "Installed localdev-mounts.sh to ~/bin"
 	@echo ""
 	@echo "To update to the latest container images, run: localdevpull"
 

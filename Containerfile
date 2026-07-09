@@ -213,6 +213,36 @@ RUN apt-get update && apt-get install -y \
     usbutils \
     && rm -rf /var/lib/apt/lists/*
 
+# Install networking, wireless, and SDR (software-defined radio) tooling.
+# Preseed wireshark-common BEFORE installing tshark so the debconf setuid
+# prompt is answered "no" -- non-superusers must NOT be able to capture packets.
+RUN echo 'wireshark-common wireshark-common/install-setuid boolean false' | debconf-set-selections && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    nmap \
+    tshark \
+    avahi-utils \
+    iw \
+    net-tools \
+    iproute2 \
+    iperf3 \
+    aircrack-ng \
+    gpsd \
+    gpsd-clients \
+    hackrf \
+    libhackrf-dev \
+    rtl-sdr \
+    librtlsdr-dev \
+    soapysdr-tools \
+    soapysdr-module-rtlsdr \
+    soapysdr-module-hackrf \
+    libhamlib-utils \
+    libhamlib-dev \
+    ax25-tools \
+    ax25-apps \
+    libax25 \
+    libpcap-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 # Switch to developer user
 USER developer
 
@@ -261,7 +291,7 @@ RUN go install golang.org/x/tools/cmd/goimports@latest && \
 USER root
 
 # Copy launcher scripts into container for easy extraction
-COPY localdev localdevnet localdevpull /opt/localdev/bin/
+COPY localdev localdevnet localdevpull localdev-mounts.sh /opt/localdev/bin/
 RUN chmod +x /opt/localdev/bin/*
 
 COPY docker-entrypoint.sh /docker-entrypoint.sh

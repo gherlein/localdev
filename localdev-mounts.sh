@@ -372,6 +372,76 @@ PY
   done <<< "$rows"
 }
 
+# print_help writes launcher usage to stdout. tagline describes what makes the
+# calling launcher distinct (image, networking); everything else is shared, so
+# all three launchers document mounts identically.
+print_help() {
+  local toolname="$1"
+  local tagline="$2"
+  cat <<EOF
+$toolname - $tagline
+
+USAGE:
+  $toolname [MOUNT ...]
+  $toolname -h | --help
+
+Launches a containerized development environment with the current directory
+mounted read-write as the workspace at /<current-dir-name>. Your global agent
+configs (~/.claude, ~/.opencode, ~/.pi, ~/.kit), SSH keys, and forwarded SSH
+agent are mounted automatically.
+
+MOUNT ARGUMENTS (extra host folders, all optional):
+  <path>          Mount host folder read-only  at /external/<name> (default)
+  -ro <path>      Mount host folder read-only  at /external/<name> (explicit)
+  -rw <path>      Mount host folder read-write at /external/<name>
+  /dev/<device>   Pass a device through to the container
+
+  Example:
+    $toolname /path/to/reference -rw /path/to/shared-output
+
+ENVIRONMENT:
+  LOCALDEV_MOUNTS   Semicolon-separated mounts applied alongside CLI args.
+                    Prefix an entry with 'rw:' for read-write; 'ro:' or no
+                    prefix is read-only.
+                      export LOCALDEV_MOUNTS="/data/refs;rw:/data/out"
+  ANTHROPIC_API_KEY If set, passed through for Claude Code authentication.
+
+PREDEFINED MOUNT FILE ($MOUNT_FILE_NAME):
+  Drop a $MOUNT_FILE_NAME in the launch directory to mount a fixed set of
+  folders every time, with no CLI flags. CLI args, LOCALDEV_MOUNTS, and this
+  file all apply together as a union; any problem in the file aborts the launch.
+  Requires python3 with tomllib (Python 3.11+) on the host.
+
+  Example $MOUNT_FILE_NAME:
+
+    [read-only]
+    "/home/user/shared/docs" = "/external/docs"   # absolute host + container path
+    "../sibling-repo"         = "&"                # relative host, mirror -> /sibling-repo
+
+    [read-write]
+    "/home/user/build-cache"  = "/external/cache"
+
+  A destination may be an absolute container path, a path relative to the
+  workspace, or "&" to mirror a relative source's layout. See
+  $MOUNT_FILE_NAME.example in the localdev repo and README.md for details.
+EOF
+}
+
+# handle_help_flag exits with usage if -h/--help appears anywhere in the args.
+# Sourced into the launcher, so exit terminates the launcher itself.
+handle_help_flag() {
+  local toolname="$1"
+  local tagline="$2"
+  shift 2
+  local arg
+  for arg in "$@"; do
+    if [[ "$arg" == "-h" || "$arg" == "--help" ]]; then
+      print_help "$toolname" "$tagline"
+      exit 0
+    fi
+  done
+}
+
 # collect_mounts is the single entry point the launchers call. It initializes
 # the mount globals, reserves the managed container targets, then applies CLI,
 # environment, and file mounts in that order.
