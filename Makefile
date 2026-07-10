@@ -40,8 +40,8 @@ help:
 	@echo ""
 	@echo "Publish targets:"
 	@echo "  publish        - Build and push multi-arch localdev (requires GitHub Actions)"
-	@echo "  publish-local  - Push current platform localdev build to $(IMAGE_DEV):$(VERSION)"
-	@echo "  publish-only   - Push existing localdev image without rebuilding"
+	@echo "  publish-local  - Push single-arch localdev build (requires VERSION != latest)"
+	@echo "  publish-only   - Push existing single-arch localdev image (requires VERSION != latest)"
 	@echo "  publish-full   - Build and push multi-arch localfull (requires GitHub Actions)"
 	@echo "  publish-full-local - Push current platform localfull build"
 	@echo "  publish-all    - Publish both containers (multi-arch, requires GitHub Actions)"
@@ -67,7 +67,8 @@ help:
 	@echo ""
 	@echo "Variables:"
 	@echo "  VERSION        - Image tag (default: latest). Example: make build VERSION=v1.0.0"
-	@echo "                   When VERSION is not 'latest', both VERSION and latest tags are created/pushed"
+	@echo "                   Build targets tag latest locally; publish-* targets refuse to push ':latest'"
+	@echo "                   (':latest' is published multi-arch by GitHub Actions only)"
 
 test:
 	bash tests/test-mounts.sh
@@ -116,31 +117,34 @@ no-cache-full:
 		echo "Built $(IMAGE_FULL):$(VERSION)"; \
 	fi
 
+# These local push targets are SINGLE-ARCH (current platform only). Pushing them
+# to :latest would overwrite the multi-arch manifest list that GitHub Actions
+# publishes, breaking arm64 pulls. Refuse :latest and require an explicit VERSION.
 publish-local: build
+	@if [ "$(VERSION)" = "latest" ]; then \
+		echo "ERROR: refusing to push a single-arch ':latest' -- it would clobber the multi-arch manifest."; \
+		echo "Publish ':latest' via GitHub Actions (.github/workflows/publish-multiarch.yml)."; \
+		echo "For a single-arch push, pass a distinct tag: make publish-local VERSION=v1.0.0-amd64"; \
+		exit 1; \
+	fi
 	@echo "Publishing current platform $(IMAGE_DEV):$(VERSION)..."
 	podman push "$(IMAGE_DEV):$(VERSION)"
-	@if [ "$(VERSION)" != "latest" ]; then \
-		podman tag "$(IMAGE_DEV):$(VERSION)" "$(IMAGE_DEV):latest"; \
-		podman push "$(IMAGE_DEV):latest"; \
-		echo "Published $(IMAGE_DEV):$(VERSION) and $(IMAGE_DEV):latest"; \
-	else \
-		echo "Published $(IMAGE_DEV):$(VERSION)"; \
-	fi
+	@echo "Published $(IMAGE_DEV):$(VERSION) (single-arch, current platform)"
 
 publish-only:
+	@if [ "$(VERSION)" = "latest" ]; then \
+		echo "ERROR: refusing to push a single-arch ':latest' -- it would clobber the multi-arch manifest."; \
+		echo "Publish ':latest' via GitHub Actions (.github/workflows/publish-multiarch.yml)."; \
+		echo "For a single-arch push, pass a distinct tag: make publish-only VERSION=v1.0.0-amd64"; \
+		exit 1; \
+	fi
 	@if ! podman image exists "$(IMAGE_DEV):$(VERSION)"; then \
 		echo "Error: $(IMAGE_DEV):$(VERSION) not found locally. Run 'make build' first."; \
 		exit 1; \
 	fi
 	@echo "Pushing existing $(IMAGE_DEV):$(VERSION) (no rebuild)..."
 	podman push "$(IMAGE_DEV):$(VERSION)"
-	@if [ "$(VERSION)" != "latest" ]; then \
-		podman tag "$(IMAGE_DEV):$(VERSION)" "$(IMAGE_DEV):latest"; \
-		podman push "$(IMAGE_DEV):latest"; \
-		echo "Pushed $(IMAGE_DEV):$(VERSION) and $(IMAGE_DEV):latest"; \
-	else \
-		echo "Pushed $(IMAGE_DEV):$(VERSION)"; \
-	fi
+	@echo "Pushed $(IMAGE_DEV):$(VERSION) (single-arch, current platform)"
 
 publish: build
 	@echo "ERROR: Multi-arch builds should use GitHub Actions"
@@ -178,15 +182,15 @@ publish-multiarch-manual: build
 	fi
 
 publish-full-local: build-full
+	@if [ "$(VERSION)" = "latest" ]; then \
+		echo "ERROR: refusing to push a single-arch ':latest' -- it would clobber the multi-arch manifest."; \
+		echo "Publish ':latest' via GitHub Actions (.github/workflows/publish-multiarch.yml)."; \
+		echo "For a single-arch push, pass a distinct tag: make publish-full-local VERSION=v1.0.0-amd64"; \
+		exit 1; \
+	fi
 	@echo "Publishing current platform $(IMAGE_FULL):$(VERSION)..."
 	podman push "$(IMAGE_FULL):$(VERSION)"
-	@if [ "$(VERSION)" != "latest" ]; then \
-		podman tag "$(IMAGE_FULL):$(VERSION)" "$(IMAGE_FULL):latest"; \
-		podman push "$(IMAGE_FULL):latest"; \
-		echo "Published $(IMAGE_FULL):$(VERSION) and $(IMAGE_FULL):latest"; \
-	else \
-		echo "Published $(IMAGE_FULL):$(VERSION)"; \
-	fi
+	@echo "Published $(IMAGE_FULL):$(VERSION) (single-arch, current platform)"
 
 publish-full: build-full
 	@echo "ERROR: Multi-arch builds should use GitHub Actions"

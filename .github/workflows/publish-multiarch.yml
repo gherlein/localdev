@@ -15,8 +15,12 @@ env:
   REGISTRY: ghcr.io
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# localdev and localfull each get an independent build+merge pair so a failure
+# in the fat localfull image never blocks the localdev multi-arch manifest.
+# merge-* depends only on its own build-* matrix; GitHub Actions gates `needs`
+# on the entire matrix job, so the two images must be separate jobs to decouple.
 jobs:
-  build:
+  build-localdev:
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -25,24 +29,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: localdev
-            dockerfile: Containerfile
-            platform: linux/amd64
+          - platform: linux/amd64
             runner: ubuntu-latest
             arch: amd64
-          - image: localdev
-            dockerfile: Containerfile
-            platform: linux/arm64
-            runner: ubuntu-24.04-arm
-            arch: arm64
-          - image: localfull
-            dockerfile: Containerfile.full
-            platform: linux/amd64
-            runner: ubuntu-latest
-            arch: amd64
-          - image: localfull
-            dockerfile: Containerfile.full
-            platform: linux/arm64
+          - platform: linux/arm64
             runner: ubuntu-24.04-arm
             arch: arm64
     steps:
@@ -64,11 +54,11 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: Containerfile
           platforms: ${{ matrix.platform }}
-          outputs: type=image,name=ghcr.io/gherlein/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+          outputs: type=image,name=ghcr.io/gherlein/localdev,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=localdev-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=localdev-${{ matrix.arch }}
 
       - name: Export digest
         run: |
@@ -79,26 +69,22 @@ jobs:
       - name: Upload digest
         uses: actions/upload-artifact@v4
         with:
-          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          name: digest-localdev-${{ matrix.arch }}
           path: /tmp/digests/*
           if-no-files-found: error
           retention-days: 1
 
-  merge:
-    needs: build
+  merge-localdev:
+    needs: build-localdev
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [localdev, localfull]
     steps:
       - name: Download digests
         uses: actions/download-artifact@v4
         with:
-          pattern: digest-${{ matrix.image }}-*
+          pattern: digest-localdev-*
           path: /tmp/digests
           merge-multiple: true
 
@@ -116,7 +102,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/gherlein/${{ matrix.image }}
+          images: ghcr.io/gherlein/localdev
           tags: |
             type=raw,value=latest
             type=sha,prefix={{branch}}-
@@ -126,4 +112,98 @@ jobs:
         run: |
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf 'ghcr.io/gherlein/${{ matrix.image }}@sha256:%s ' *)
+            $(printf 'ghcr.io/gherlein/localdev@sha256:%s ' *)
+
+  build-localfull:
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Containerfile.full
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=ghcr.io/gherlein/localfull,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=localfull-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=localfull-${{ matrix.arch }}
+
+      - name: Export digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-localfull-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-localfull:
+    needs: build-localfull
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digest-localfull-*
+          path: /tmp/digests
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/gherlein/localfull
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix={{branch}}-
+
+      - name: Create and push manifest
+        working-directory: /tmp/digests
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf 'ghcr.io/gherlein/localfull@sha256:%s ' *)
