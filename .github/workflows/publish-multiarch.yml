@@ -114,6 +114,8 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf 'ghcr.io/gherlein/localdev@sha256:%s ' *)
 
+  # localfull is amd64-only: it is never run on arm64/RPi, so we do not build it
+  # for that platform.
   build-localfull:
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -126,9 +128,6 @@ jobs:
           - platform: linux/amd64
             runner: ubuntu-latest
             arch: amd64
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-            arch: arm64
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

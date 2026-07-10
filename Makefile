@@ -200,31 +200,18 @@ publish-full: build-full
 	@echo "To trigger GitHub Actions build: git push origin main"
 	@exit 1
 
+# localfull is amd64-only (never used on arm64/RPi), so there is no multi-arch
+# manifest to build here -- this just builds and pushes the amd64 image.
 publish-full-multiarch-manual: build-full
-	@echo "Building multi-arch manifest for $(IMAGE_FULL):$(VERSION)..."
-	@echo "Building amd64 image..."
-	podman build --platform=linux/amd64 -t "$(IMAGE_FULL):$(VERSION)-amd64" --format docker --memory=16g --build-arg TARGETARCH=amd64 --pull -f Containerfile.full .
-	@echo "Building arm64 image..."
-	podman build --platform=linux/arm64 -t "$(IMAGE_FULL):$(VERSION)-arm64" --format docker --memory=16g --build-arg TARGETARCH=arm64 --pull -f Containerfile.full .
-	@echo "Pushing architecture-specific images..."
-	podman push "$(IMAGE_FULL):$(VERSION)-amd64"
-	podman push "$(IMAGE_FULL):$(VERSION)-arm64"
-	@echo "Creating multi-arch manifest..."
-	podman manifest rm "$(IMAGE_FULL):$(VERSION)" 2>/dev/null || true
-	podman manifest create "$(IMAGE_FULL):$(VERSION)"
-	podman manifest add "$(IMAGE_FULL):$(VERSION)" "$(IMAGE_FULL):$(VERSION)-amd64"
-	podman manifest add "$(IMAGE_FULL):$(VERSION)" "$(IMAGE_FULL):$(VERSION)-arm64"
-	podman manifest push "$(IMAGE_FULL):$(VERSION)"
+	@echo "Building amd64 $(IMAGE_FULL):$(VERSION)..."
+	podman build --platform=linux/amd64 -t "$(IMAGE_FULL):$(VERSION)" --format docker --memory=16g --build-arg TARGETARCH=amd64 --pull -f Containerfile.full .
+	podman push "$(IMAGE_FULL):$(VERSION)"
 	@if [ "$(VERSION)" != "latest" ]; then \
-		echo "Creating multi-arch manifest for latest..."; \
-		podman manifest rm "$(IMAGE_FULL):latest" 2>/dev/null || true; \
-		podman manifest create "$(IMAGE_FULL):latest"; \
-		podman manifest add "$(IMAGE_FULL):latest" "$(IMAGE_FULL):$(VERSION)-amd64"; \
-		podman manifest add "$(IMAGE_FULL):latest" "$(IMAGE_FULL):$(VERSION)-arm64"; \
-		podman manifest push "$(IMAGE_FULL):latest"; \
-		echo "Published $(IMAGE_FULL):$(VERSION) and $(IMAGE_FULL):latest (multi-arch)"; \
+		podman tag "$(IMAGE_FULL):$(VERSION)" "$(IMAGE_FULL):latest"; \
+		podman push "$(IMAGE_FULL):latest"; \
+		echo "Published $(IMAGE_FULL):$(VERSION) and $(IMAGE_FULL):latest (amd64)"; \
 	else \
-		echo "Published $(IMAGE_FULL):$(VERSION) (multi-arch)"; \
+		echo "Published $(IMAGE_FULL):$(VERSION) (amd64)"; \
 	fi
 
 publish-all: publish publish-full
