@@ -287,6 +287,16 @@ RUN go install golang.org/x/tools/cmd/goimports@latest && \
     go install github.com/go-delve/delve/cmd/dlv@latest && \
     go install github.com/mark3labs/kit/cmd/kit@latest
 
+# Install gofi UniFi utilities (gofips, gofimac). The module path declared in
+# go.mod (github.com/unifi-go/gofi) does not match the public repo, so a plain
+# `go install ...@latest` cannot resolve it -- clone and build directly instead.
+RUN git clone --depth 1 https://github.com/emergingrobotics/gofi /tmp/gofi && \
+    cd /tmp/gofi && \
+    go build -o "${GOPATH}/bin/gofips" ./utilities/gofips && \
+    go build -o "${GOPATH}/bin/gofimac" ./utilities/gofimac && \
+    rm -rf /tmp/gofi && \
+    go clean -cache
+
 # Switch back to root so the entrypoint can remap UID/GID at runtime
 USER root
 
