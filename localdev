@@ -15,6 +15,7 @@ fi
 source "$LOCALDEV_LIB"
 
 handle_help_flag "localdev" "lightweight containerized dev environment (default; no Java, single Node LTS)" "$@"
+handle_init_flag "localdev" "$@"
 
 collect_mounts "localdev" "$DIR_NAME" "$@"
 

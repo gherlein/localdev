@@ -383,7 +383,12 @@ $toolname - $tagline
 
 USAGE:
   $toolname [MOUNT ...]
+  $toolname init
   $toolname -h | --help
+
+  $toolname init   Copy the bundled localdev-mounts.toml.example into the current
+                   directory as $MOUNT_FILE_NAME, then exit. Edit that file to
+                   list the folders to mount. Refuses to overwrite an existing one.
 
 Launches a containerized development environment with the current directory
 mounted read-write as the workspace at /<current-dir-name>. Your global agent
@@ -425,6 +430,46 @@ PREDEFINED MOUNT FILE ($MOUNT_FILE_NAME):
   workspace, or "&" to mirror a relative source's layout. See
   $MOUNT_FILE_NAME.example in the localdev repo and README.md for details.
 EOF
+}
+
+# handle_init_flag implements the `init` subcommand: `<launcher> init` copies the
+# bundled localdev-mounts.toml.example into the launch directory as
+# .localdev-mounts.toml, then exits. Sourced into the launcher, so exit terminates
+# the launcher itself. Refuses to clobber an existing mount file so a hand-edited
+# config is never silently lost. BASH_SOURCE[0] is this library, which is installed
+# alongside the launchers and the example, so its directory locates the template.
+handle_init_flag() {
+  local toolname="$1"
+  shift
+  [[ "${1:-}" == "init" ]] || return 0
+
+  local lib_dir example target
+  lib_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+  example="${lib_dir}/localdev-mounts.toml.example"
+  target="${MOUNT_FILE_NAME}"
+
+  if [[ ! -f "$example" ]]; then
+    echo "Error: bundled example not found: $example" >&2
+    echo "       Reinstall the localdev launchers to restore it." >&2
+    exit 1
+  fi
+
+  if [[ -e "$target" ]]; then
+    echo "Error: $target already exists in $(pwd)." >&2
+    echo "       Edit it directly, or remove it first to regenerate from the example." >&2
+    exit 1
+  fi
+
+  cp "$example" "$target" || {
+    echo "Error: failed to write $target in $(pwd)" >&2
+    exit 1
+  }
+
+  echo "Created $target in $(pwd) from the bundled example."
+  echo "Next: edit it to list the host folders to mount, then relaunch with '$toolname'."
+  echo "  [read-only]  folders mounted read-only"
+  echo "  [read-write] folders mounted read-write"
+  exit 0
 }
 
 # handle_help_flag exits with usage if -h/--help appears anywhere in the args.

@@ -2,6 +2,92 @@
 
 A feature-rich containerized development environment for safely using Claude Code CLI and other AI assistants in "dangerous mode" for multi-language development.
 
+## How to Use
+
+Once the launcher scripts are installed (see [Quick Start](#quick-start)), day-to-day use is:
+
+```bash
+cd ~/src/my-project
+localdev
+```
+
+That launches the container with your current directory mounted read-write as the
+workspace at `/<directory-name>`. Your global agent configs (`~/.claude`,
+`~/.opencode`, `~/.pi`, `~/.kit`), SSH keys, and forwarded SSH agent are mounted
+automatically. Three launchers are available:
+
+- **`localdev`** - lightweight container, isolated networking (default)
+- **`localdevnet`** - same container with `--network host` (reach localhost/LAN services)
+- **`localfull`** - full-featured container (Java, Atlassian CLI, multiple Node versions)
+
+Run `localdev -h` for full usage.
+
+### Mounting extra folders
+
+Often you need folders from outside the workspace inside the container - reference
+repos, a shared build cache, generated output. There are three ways to mount them,
+and they all apply together as a union:
+
+**1. On the command line** (one-off):
+
+```bash
+localdev /path/to/reference          # read-only (default)
+localdev -ro /path/to/reference      # read-only (explicit)
+localdev -rw /path/to/shared-output  # read-write
+localdev /path/to/refs -rw /path/to/out   # mix freely
+```
+
+Each folder lands at `/external/<folder-name>` inside the container.
+
+**2. Via the `LOCALDEV_MOUNTS` environment variable** (per-shell):
+
+```bash
+export LOCALDEV_MOUNTS="/path/to/refs;rw:/path/to/out"   # ';'-separated, 'rw:' for read-write
+localdev
+```
+
+**3. Via a per-project config file, `.localdev-mounts.toml`** (recommended for a
+stable set of mounts). Drop this file in the directory you launch from and every
+launch there mounts those folders automatically - no flags, no env vars.
+
+The fastest way to create one is the `init` subcommand, which copies the bundled
+template into the current directory:
+
+```bash
+localdev init
+# -> Created .localdev-mounts.toml in /path/to/my-project from the bundled example.
+#    Next: edit it to list the host folders to mount, then relaunch with 'localdev'.
+```
+
+`init` never overwrites an existing `.localdev-mounts.toml` - it stops and tells you
+to edit it directly. `localdevnet init` and `localfull init` behave identically.
+
+Then edit the file. It has one section per mode; each entry is `source = destination`:
+
+```toml
+[read-only]
+"/home/user/shared/docs" = "/external/docs"   # absolute source, absolute container path
+"../sibling-repo"        = "&"                 # relative source, mirror layout -> /sibling-repo
+
+[read-write]
+"/home/user/build-cache" = "/external/cache"
+"../notes"               = "&"
+```
+
+- **`source`** - the host folder: absolute, or relative to the launch directory.
+  Device paths (`/dev/*`) are not allowed here; use the CLI for device passthrough.
+- **`destination`** - an absolute container path, a path relative to the workspace,
+  or **`&`** to mirror a *relative* source's layout (e.g. `"../sibling-repo" = "&"`
+  mounts at `/sibling-repo`).
+
+Unlike the CLI and env-var methods (which skip bad entries with a warning), **any
+problem in `.localdev-mounts.toml` aborts the launch** - bad TOML, missing source,
+colliding destination, etc. Parsing needs `python3` with `tomllib` (Python 3.11+)
+on the host. A file using only relative paths and `&` is portable and safe to
+commit; one with host-specific absolute paths should stay gitignored.
+
+For the complete reference on mounts, see [Mounting External Directories](#mounting-external-directories) below.
+
 ## Quick Start
 
 **Container Images:**
@@ -691,6 +777,7 @@ Each launcher prints a summary of every mount before starting the container, and
 | `./localdev /path/to/dir` | Mount read-only (default) |
 | `./localdev -ro /path/to/dir` | Mount read-only (explicit) |
 | `./localdev -rw /path/to/dir` | Mount read-write |
+| `./localdev init` | Create a starter `.localdev-mounts.toml` in the current directory, then exit |
 
 Flags apply to the single path that immediately follows them. Multiple paths and flags may be mixed freely.
 
@@ -743,6 +830,11 @@ export LOCALDEV_MOUNTS="/home/user/reference;rw:/home/user/shared-output"
 Drop a `.localdev-mounts.toml` file in the directory you launch from. If present, its
 folders are mounted automatically every time you start a launcher there — no CLI flags or
 environment variables needed. This is the way to record a stable, per-project set of mounts.
+
+The quickest way to create one is `localdev init` (or `localdevnet init` / `localfull init`),
+which copies the bundled `localdev-mounts.toml.example` template into the current directory as
+`.localdev-mounts.toml`. It refuses to overwrite an existing file, so a hand-edited config is
+never clobbered. You can also copy `localdev-mounts.toml.example` by hand.
 
 The file has one section per mode; each entry is `source = destination`, where `source` is
 the host folder and `destination` is the container path:

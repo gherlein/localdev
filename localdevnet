@@ -15,6 +15,7 @@ fi
 source "$LOCALDEV_LIB"
 
 handle_help_flag "localdevnet" "lightweight containerized dev environment with host networking (--network host)" "$@"
+handle_init_flag "localdevnet" "$@"
 
 collect_mounts "localdevnet" "$DIR_NAME" "$@"
 

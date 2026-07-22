@@ -15,6 +15,7 @@ fi
 source "$LOCALDEV_LIB"
 
 handle_help_flag "localfull" "full-featured containerized dev environment (Java, Atlassian CLI, multiple Node versions)" "$@"
+handle_init_flag "localfull" "$@"
 
 collect_mounts "localfull" "$DIR_NAME" "$@"
 

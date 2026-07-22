@@ -1,8 +1,10 @@
 # Example .localdev-mounts.toml
 #
-# Copy this to .localdev-mounts.toml in the directory you launch localdev,
-# localdevnet, or localfull from. Every launch there mounts these folders
-# automatically -- no CLI flags or LOCALDEV_MOUNTS needed.
+# The easiest way to create your own is to run `localdev init` (or
+# `localdevnet init` / `localfull init`) in the directory you launch from: it
+# copies this example to .localdev-mounts.toml for you. You can also copy it by
+# hand. Every launch in that directory mounts these folders automatically --
+# no CLI flags or LOCALDEV_MOUNTS needed.
 #
 # source = destination, where:
 #   source       host folder: absolute, or relative to the launch directory

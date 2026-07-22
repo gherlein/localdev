@@ -290,19 +290,22 @@ RUN go install golang.org/x/tools/cmd/goimports@latest && \
 # Install gofi UniFi utilities (gofips, gofimac). The module path declared in
 # go.mod (github.com/unifi-go/gofi) does not match the public repo, so a plain
 # `go install ...@latest` cannot resolve it -- clone and build directly instead.
-RUN git clone --depth 1 https://github.com/emergingrobotics/gofi /tmp/gofi && \
-    cd /tmp/gofi && \
+# `cd` to a known-good dir first: `go build` calls getwd and the RUN shell's
+# inherited cwd is not usable here (the go install steps above avoid getwd).
+RUN cd /home/developer && \
+    git clone --depth 1 https://github.com/emergingrobotics/gofi gofi-src && \
+    cd gofi-src && \
     go build -o "${GOPATH}/bin/gofips" ./utilities/gofips && \
     go build -o "${GOPATH}/bin/gofimac" ./utilities/gofimac && \
-    rm -rf /tmp/gofi && \
+    cd /home/developer && rm -rf gofi-src && \
     go clean -cache
 
 # Switch back to root so the entrypoint can remap UID/GID at runtime
 USER root
 
 # Copy launcher scripts into container for easy extraction
-COPY localdev localdevnet localdevpull localdev-mounts.sh /opt/localdev/bin/
-RUN chmod +x /opt/localdev/bin/*
+COPY localdev localdevnet localdevpull localdev-mounts.sh localdev-mounts.toml.example /opt/localdev/bin/
+RUN chmod +x /opt/localdev/bin/localdev /opt/localdev/bin/localdevnet /opt/localdev/bin/localdevpull
 
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh

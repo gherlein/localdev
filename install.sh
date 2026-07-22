@@ -28,6 +28,16 @@ for script in "${SCRIPTS[@]}"; do
     echo "  ✓ Installed ${INSTALL_DIR}/${script}"
 done
 
+# The mount-file template is data, not an executable, so it is downloaded here
+# (no chmod +x). `localdev init` copies it into a project as .localdev-mounts.toml.
+echo "Downloading localdev-mounts.toml.example..."
+if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "${REPO_URL}/localdev-mounts.toml.example" -o "${INSTALL_DIR}/localdev-mounts.toml.example"
+elif command -v wget >/dev/null 2>&1; then
+    wget -q "${REPO_URL}/localdev-mounts.toml.example" -O "${INSTALL_DIR}/localdev-mounts.toml.example"
+fi
+echo "  ✓ Installed ${INSTALL_DIR}/localdev-mounts.toml.example"
+
 echo ""
 echo "Installation complete!"
 echo ""
