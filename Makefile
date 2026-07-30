@@ -39,14 +39,16 @@ help:
 	@echo "  no-cache-full  - Rebuild full container without cache"
 	@echo ""
 	@echo "Publish targets:"
-	@echo "  publish        - Build and push multi-arch localdev (requires GitHub Actions)"
+	@echo "  publish        - Refuses: multi-arch localdev ':latest' is CI-only"
 	@echo "  publish-local  - Push single-arch localdev build (requires VERSION != latest)"
 	@echo "  publish-only   - Push existing single-arch localdev image (requires VERSION != latest)"
-	@echo "  publish-full   - Build and push multi-arch localfull (requires GitHub Actions)"
-	@echo "  publish-full-local - Push current platform localfull build"
-	@echo "  publish-all    - Publish both containers (multi-arch, requires GitHub Actions)"
+	@echo "  publish-full   - Refuses: localfull ':latest' is CI-only (localfull is amd64-only)"
+	@echo "  publish-full-local - Push current platform localfull build (requires VERSION != latest)"
+	@echo "  publish-all    - Refuses: both ':latest' tags are CI-only"
 	@echo ""
-	@echo "Note: Multi-arch builds use GitHub Actions. For local testing, use publish-local."
+	@echo "Note: ':latest' is published by GitHub Actions only (multi-arch for localdev,"
+	@echo "      amd64 for localfull). For a local push, use publish-local/publish-full-local"
+	@echo "      with an explicit VERSION."
 	@echo ""
 	@echo "Pull targets:"
 	@echo "  pull           - Pull localdev from $(IMAGE_DEV):$(VERSION)"
@@ -68,7 +70,7 @@ help:
 	@echo "Variables:"
 	@echo "  VERSION        - Image tag (default: latest). Example: make build VERSION=v1.0.0"
 	@echo "                   Build targets tag latest locally; publish-* targets refuse to push ':latest'"
-	@echo "                   (':latest' is published multi-arch by GitHub Actions only)"
+	@echo "                   (':latest' is published by GitHub Actions only)"
 
 test:
 	bash tests/test-mounts.sh
@@ -146,12 +148,14 @@ publish-only:
 	podman push "$(IMAGE_DEV):$(VERSION)"
 	@echo "Pushed $(IMAGE_DEV):$(VERSION) (single-arch, current platform)"
 
-publish: build
-	@echo "ERROR: Multi-arch builds should use GitHub Actions"
+# No build prerequisite: this target always fails, so building first would burn a
+# full image build before refusing to push.
+publish:
+	@echo "ERROR: multi-arch localdev is published by GitHub Actions only."
 	@echo "See: .github/workflows/publish-multiarch.yml"
 	@echo ""
-	@echo "To publish just your current platform, use: make publish-local"
-	@echo "To trigger GitHub Actions build: git push origin main"
+	@echo "To publish just your current platform, use: make publish-local VERSION=v1.0.0-$(TARGETARCH)"
+	@echo "To trigger the GitHub Actions build: git push origin main"
 	@exit 1
 
 publish-multiarch-manual: build
@@ -192,12 +196,15 @@ publish-full-local: build-full
 	podman push "$(IMAGE_FULL):$(VERSION)"
 	@echo "Published $(IMAGE_FULL):$(VERSION) (single-arch, current platform)"
 
-publish-full: build-full
-	@echo "ERROR: Multi-arch builds should use GitHub Actions"
+# localfull is amd64-only, so there is no multi-arch manifest at stake here -- the
+# refusal is about ':latest' being CI-owned. No build prerequisite: this target
+# always fails, so building first would burn a full image build before refusing.
+publish-full:
+	@echo "ERROR: ':latest' for localfull is published by GitHub Actions only."
 	@echo "See: .github/workflows/publish-multiarch.yml"
 	@echo ""
-	@echo "To publish just your current platform, use: make publish-full-local"
-	@echo "To trigger GitHub Actions build: git push origin main"
+	@echo "To publish just your current platform, use: make publish-full-local VERSION=v1.0.0-$(TARGETARCH)"
+	@echo "To trigger the GitHub Actions build: git push origin main"
 	@exit 1
 
 # localfull is amd64-only (never used on arm64/RPi), so there is no multi-arch
@@ -214,7 +221,14 @@ publish-full-multiarch-manual: build-full
 		echo "Published $(IMAGE_FULL):$(VERSION) (amd64)"; \
 	fi
 
-publish-all: publish publish-full
+# Its own message rather than delegating to publish/publish-full, which would only
+# report whichever image it happened to fail on first.
+publish-all:
+	@echo "ERROR: ':latest' for localdev and localfull is published by GitHub Actions only."
+	@echo "See: .github/workflows/publish-multiarch.yml"
+	@echo ""
+	@echo "To trigger the GitHub Actions build: git push origin main"
+	@exit 1
 
 pull:
 	@echo "Pulling $(IMAGE_DEV):$(VERSION)..."
