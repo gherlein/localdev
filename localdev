@@ -169,6 +169,11 @@ else
   echo "Info: npm cache mount unavailable, npx will be slower on first use" >&2
 fi
 
+# Pass through any extra TLS trust anchors the host has installed, so certificate
+# verification inside the container matches the host instead of failing on a
+# corporate/internal CA the image knows nothing about.
+collect_host_ca_mount
+
 # Forward the host SSH agent so git SSH operations use the host's already-unlocked
 # keys. The on-disk keys in ~/.ssh are passphrase-encrypted and the container has no
 # agent of its own; --userns=keep-id preserves the host UID so the socket is accessible.
@@ -259,8 +264,10 @@ podman run -it --rm \
   "${KIT_YML_MOUNT[@]}" \
   "${HOST_BIN_MOUNT[@]}" \
   "${NPM_CACHE_MOUNT[@]}" \
+  "${CA_CERT_MOUNT[@]}" \
   "${VOLUME_MOUNTS[@]}" \
   "${API_KEY_ENV[@]}" \
+  "${CA_CERT_ENV[@]}" \
   -v "${MOUNTS_TMPFILE}:/home/developer/mounts:ro" \
   -e HOST_UID=$(id -u) \
   -e HOST_GID=$(id -g) \

@@ -53,6 +53,15 @@ if [ "$(id -u)" = "0" ]; then
         echo "$HOST_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/localdev
     fi
 
+    # The launcher bind-mounts the host's extra trust anchors read-only over
+    # /usr/local/share/ca-certificates. Rebuilding the system bundle is what makes
+    # curl, git and the Go toolchain accept them; the launcher separately points
+    # NODE_EXTRA_CA_CERTS at the same rebuilt file for the Node/Bun runtimes.
+    # update-ca-certificates is in /usr/sbin, which is not on the developer PATH.
+    if [ "${REFRESH_CA_CERTS:-}" = "1" ]; then
+        /usr/sbin/update-ca-certificates >/dev/null
+    fi
+
     export HOME="${HOST_HOME:-/home/developer}"
     exec gosu "$HOST_USER" "$@"
 else
@@ -62,5 +71,12 @@ else
         sudo mkdir -p "$(dirname "$HOST_HOME")" 2>/dev/null || true
         sudo ln -sfn /home/developer "$HOST_HOME" 2>/dev/null || true
     fi
+
+    # Same trust-anchor rebuild as the root branch; /etc/ssl/certs is root-owned,
+    # so it needs the NOPASSWD sudo the image grants this user.
+    if [ "${REFRESH_CA_CERTS:-}" = "1" ]; then
+        sudo /usr/sbin/update-ca-certificates >/dev/null
+    fi
+
     exec "$@"
 fi

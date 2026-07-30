@@ -43,6 +43,23 @@ collect() {
     ' bash "$@" 2>/dev/null )
 }
 
+# collect_ca <host-anchor-dir> -> echoes one "CA <arg>" line per podman argument the
+# trust-anchor passthrough contributes, and nothing at all when it stays off. Runs in
+# a fresh subshell per case because HOST_CA_ANCHOR_DIR is read when the library is
+# sourced. collect_mounts runs first because it initializes MOUNTS_CONTENT.
+collect_ca() {
+  rm -f "$WORK/.localdev-mounts.toml"
+  ( cd "$WORK" && HOST_CA_ANCHOR_DIR="$1" bash -c '
+      source "'"$LIB"'"
+      collect_mounts "test" "proj"
+      collect_host_ca_mount
+      ca_args=("${CA_CERT_MOUNT[@]}" "${CA_CERT_ENV[@]}")
+      if [[ ${#ca_args[@]} -gt 0 ]]; then
+        printf "CA %s\n" "${ca_args[@]}"
+      fi
+    ' bash 2>/dev/null )
+}
+
 expect_ok() {
   local name="$1"; shift
   local out rc
@@ -71,6 +88,15 @@ assert_contains() {
     echo "ok   - $name"; ((PASS++))
   else
     echo "FAIL - $name (missing '$needle')"; echo "$LAST_OUT" | sed 's/^/       /'; ((FAIL++))
+  fi
+}
+
+assert_empty() {
+  local name="$1"
+  if [[ -z "$LAST_OUT" ]]; then
+    echo "ok   - $name"; ((PASS++))
+  else
+    echo "FAIL - $name (expected no output)"; echo "$LAST_OUT" | sed 's/^/       /'; ((FAIL++))
   fi
 }
 
@@ -149,6 +175,34 @@ unset LDM
 # --- backward compatibility: CLI still works on its own ---------------------
 expect_ok "CLI read-only mount still works" "" -ro "$BASE/sibling"
 assert_contains "  CLI mount at /external/sibling" "${SIB_REAL}:/external/sibling:ro"
+
+# --- host CA trust-anchor passthrough ---------------------------------------
+# Paths are asserted verbatim: collect_host_ca_mount mounts HOST_CA_ANCHOR_DIR as
+# given rather than resolving it, unlike the user-supplied mount paths above.
+mkdir -p "$BASE/ca-empty" "$BASE/ca-anchors" "$BASE/ca-nested/extra"
+: > "$BASE/ca-anchors/corp-root.crt"
+: > "$BASE/ca-nested/extra/corp-root.crt"
+
+LAST_OUT=$(collect_ca "$BASE/ca-anchors")
+assert_contains "anchor dir mounted read-only over the image anchor dir" \
+  "CA ${BASE}/ca-anchors:/usr/local/share/ca-certificates:ro"
+assert_contains "  entrypoint told to rebuild the bundle" "CA REFRESH_CA_CERTS=1"
+assert_contains "  Node/Bun runtimes pointed at the rebuilt bundle" \
+  "CA NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt"
+
+LAST_OUT=$(collect_ca "$BASE/ca-nested")
+assert_contains "anchor in a subdirectory is detected" \
+  "CA ${BASE}/ca-nested:/usr/local/share/ca-certificates:ro"
+
+LAST_OUT=$(collect_ca "$BASE/ca-empty")
+assert_empty "empty anchor dir leaves the passthrough off"
+
+LAST_OUT=$(collect_ca "$BASE/ca-absent")
+assert_empty "missing anchor dir leaves the passthrough off"
+
+expect_fail "target collides with reserved CA anchor dir" '[read-only]
+"../sibling" = "/usr/local/share/ca-certificates"
+'
 
 echo
 echo "PASS=$PASS FAIL=$FAIL"

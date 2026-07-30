@@ -10,6 +10,10 @@
 #   MOUNTS_CONTENT  the in-container ~/mounts map (printf %b string)
 #   MOUNT_ERRORS    count of non-fatal skipped mounts (CLI/env only)
 #
+# collect_host_ca_mount() is a second, independent entry point that populates
+# CA_CERT_MOUNT and CA_CERT_ENV for the host trust-anchor passthrough. It must be
+# called after collect_mounts(), which initializes MOUNTS_CONTENT.
+#
 # Mounts come from three sources, applied as a union: CLI arguments, the
 # LOCALDEV_MOUNTS environment variable, and a .localdev-mounts.toml file in the
 # launch directory. Every mount claims one container-side target; two mounts
@@ -34,6 +38,7 @@ RESERVED_TARGETS=(
   /home/developer/mounts
   /ssh-agent
   /external/dotfiles
+  /usr/local/share/ca-certificates
 )
 
 declare -A USED_TARGETS
@@ -372,6 +377,42 @@ PY
   done <<< "$rows"
 }
 
+# Trust anchors the host administrator added on top of the distro bundle: a
+# corporate TLS-inspection root, a VPN appliance CA, an internal CA. The images
+# carry only their own stock bundle and nothing previously carried these across,
+# so on such a host every HTTPS call inside the container failed certificate
+# verification while the identical call on the host succeeded.
+#
+# HOST_CA_ANCHOR_DIR is overridable for hosts that keep anchors elsewhere, e.g.
+# /etc/pki/ca-trust/source/anchors on RHEL-family systems.
+HOST_CA_ANCHOR_DIR="${HOST_CA_ANCHOR_DIR:-/usr/local/share/ca-certificates}"
+CONTAINER_CA_ANCHOR_DIR="/usr/local/share/ca-certificates"
+CONTAINER_CA_BUNDLE="/etc/ssl/certs/ca-certificates.crt"
+
+collect_host_ca_mount() {
+  CA_CERT_MOUNT=()
+  CA_CERT_ENV=()
+
+  [[ -d "$HOST_CA_ANCHOR_DIR" && -r "$HOST_CA_ANCHOR_DIR" ]] || return 0
+
+  # An empty anchor dir is the common case. Mounting it would only mask the image's
+  # own (equally empty) dir and force a pointless bundle rebuild on every launch.
+  # Search recursively and follow links because update-ca-certificates does.
+  local first_anchor
+  first_anchor=$(find -L "$HOST_CA_ANCHOR_DIR" -type f -name '*.crt' 2>/dev/null | head -n 1)
+  [[ -n "$first_anchor" ]] || return 0
+
+  CA_CERT_MOUNT=("-v" "${HOST_CA_ANCHOR_DIR}:${CONTAINER_CA_ANCHOR_DIR}:ro")
+  # REFRESH_CA_CERTS tells the entrypoint to rebuild the system bundle from the
+  # mounted anchors, which is what curl, git and the Go toolchain read.
+  # NODE_EXTRA_CA_CERTS is needed separately: the Node and Bun runtimes behind
+  # Claude Code and opencode verify against roots compiled into the binary and
+  # never consult the system store.
+  CA_CERT_ENV=("-e" "REFRESH_CA_CERTS=1" "-e" "NODE_EXTRA_CA_CERTS=${CONTAINER_CA_BUNDLE}")
+  echo "Mounting (read-only):  ${HOST_CA_ANCHOR_DIR} -> ${CONTAINER_CA_ANCHOR_DIR} (host trust anchors)" >&2
+  MOUNTS_CONTENT+="${HOST_CA_ANCHOR_DIR} -> ${CONTAINER_CA_ANCHOR_DIR} (read-only)\n"
+}
+
 # print_help writes launcher usage to stdout. tagline describes what makes the
 # calling launcher distinct (image, networking); everything else is shared, so
 # all three launchers document mounts identically.
@@ -392,8 +433,8 @@ USAGE:
 
 Launches a containerized development environment with the current directory
 mounted read-write as the workspace at /<current-dir-name>. Your global agent
-configs (~/.claude, ~/.opencode, ~/.pi, ~/.kit), SSH keys, and forwarded SSH
-agent are mounted automatically.
+configs (~/.claude, ~/.opencode, ~/.pi, ~/.kit), SSH keys, forwarded SSH agent,
+and any extra TLS trust anchors installed on the host are mounted automatically.
 
 MOUNT ARGUMENTS (extra host folders, all optional):
   <path>          Mount host folder read-only  at /external/<name> (default)
@@ -410,6 +451,14 @@ ENVIRONMENT:
                     prefix is read-only.
                       export LOCALDEV_MOUNTS="/data/refs;rw:/data/out"
   ANTHROPIC_API_KEY If set, passed through for Claude Code authentication.
+  HOST_CA_ANCHOR_DIR
+                    Host directory holding extra TLS trust anchors (*.crt).
+                    Defaults to /usr/local/share/ca-certificates. When it holds
+                    any anchors they are mounted read-only and the container
+                    rebuilds its CA bundle from them at startup, so HTTPS behaves
+                    the same inside the container as on the host. Set this on
+                    RHEL-family hosts:
+                      export HOST_CA_ANCHOR_DIR=/etc/pki/ca-trust/source/anchors
 
 PREDEFINED MOUNT FILE ($MOUNT_FILE_NAME):
   Drop a $MOUNT_FILE_NAME in the launch directory to mount a fixed set of

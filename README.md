@@ -1091,6 +1091,35 @@ The `localdev` script runs the container with these options:
 | `-v <path>:/external/<name>:ro` | External directory mounted read-only (default, or explicit `-ro` flag) |
 | `-v <path>:/external/<name>:rw` | External directory mounted read-write (`-rw` flag) |
 | `-v <tmpfile>:~/mounts:ro` | Host→container path map file, readable at `~/mounts` inside the container |
+| `-v <anchors>:/usr/local/share/ca-certificates:ro` | Extra host TLS trust anchors, mounted only when the host has some |
+| `-e REFRESH_CA_CERTS=1` | Tells the entrypoint to rebuild the container CA bundle from those anchors |
+| `-e NODE_EXTRA_CA_CERTS=...` | Points Node/Bun runtimes at the rebuilt bundle |
+
+### Host TLS Trust Anchors
+
+The images ship only their distribution's stock CA bundle. On a host with extra
+trust anchors installed — a corporate TLS-inspection root, a VPN appliance CA, an
+internal CA — HTTPS calls that succeed on the host fail certificate verification
+inside the container, because the container has never seen that root.
+
+The launchers close that gap automatically. If `/usr/local/share/ca-certificates`
+holds any `*.crt` files, it is mounted read-only, the entrypoint runs
+`update-ca-certificates` to rebuild `/etc/ssl/certs/ca-certificates.crt`, and
+`NODE_EXTRA_CA_CERTS` is set to that rebuilt bundle.
+
+Both steps are needed. Rebuilding the system bundle is what `curl`, `git`, and the
+Go toolchain read. `NODE_EXTRA_CA_CERTS` is separate because the Node and Bun
+runtimes behind Claude Code and opencode verify against roots compiled into the
+binary and never consult the system store.
+
+When the host has no extra anchors — the common case — nothing is mounted, no
+environment variable is set, and the container bundle is untouched.
+
+On RHEL-family hosts, anchors live elsewhere; point the launcher at them:
+
+```bash
+export HOST_CA_ANCHOR_DIR=/etc/pki/ca-trust/source/anchors
+```
 
 ## Troubleshooting
 
@@ -1127,6 +1156,31 @@ The `localdev` script runs the container with these options:
 - Verify `~/.claude` exists on your host (the launcher auto-creates it)
 - Check the mount message when starting the container
 - Run `ls ~/.claude` inside the container to verify the mount
+
+**TLS/SSL certificate errors inside the container only:**
+
+Symptoms are HTTPS failures that do not happen on the host — Claude Code reporting
+`Unable to connect to Anthropic services` with `DEPTH_ZERO_SELF_SIGNED_CERT` or
+`SELF_SIGNED_CERT_IN_CHAIN`, or `git`/`curl` rejecting a certificate the host accepts.
+
+Compare the certificate issuer on both sides:
+
+```bash
+echo | openssl s_client -connect api.anthropic.com:443 -servername api.anthropic.com 2>&1 \
+  | grep -E "^ *0 s:|^ *i:|Verify return"
+```
+
+- If the issuer differs from the real one (`Google Trust Services`) then something on
+  the network is terminating TLS, and the container needs that interception root. Confirm
+  the host has it in `/usr/local/share/ca-certificates/`, then relaunch — see
+  [Host TLS Trust Anchors](#host-tls-trust-anchors). If the host trusts it via some other
+  path, drop a copy of the root in that directory so it gets passed through.
+- If the issuer matches on both sides and only Claude Code fails, it is not a trust
+  problem; run `claude --debug` inside the container.
+
+A single `rehash: warning: skipping ca-certificates.crt, it does not contain exactly one
+certificate` line at startup is normal Debian `update-ca-certificates` output, not a failure.
+It appears only when anchors were passed through, and confirms the rebuild ran.
 
 **USB devices not accessible:**
 - USB passthrough only works on Linux
