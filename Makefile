@@ -23,7 +23,7 @@ ifeq ($(ARCH),arm64)
 endif
 
 .PHONY: help all default full build build-full no-cache no-cache-default no-cache-full
-.PHONY: publish publish-local publish-only publish-full publish-full-local publish-all pull pull-full run run-full install install-scripts pre login test
+.PHONY: publish publish-preflight publish-local publish-only publish-full publish-full-local publish-all pull pull-full run run-full install install-scripts pre login test
 
 help:
 	@echo "Available targets:"
@@ -39,16 +39,16 @@ help:
 	@echo "  no-cache-full  - Rebuild full container without cache"
 	@echo ""
 	@echo "Publish targets:"
-	@echo "  publish        - Refuses: multi-arch localdev ':latest' is CI-only"
+	@echo "  publish        - Trigger the GitHub Actions build of both ':latest' images and watch it"
+	@echo "  publish-full   - Same run as 'publish' (one run publishes both images)"
+	@echo "  publish-all    - Same run as 'publish' (one run publishes both images)"
 	@echo "  publish-local  - Push single-arch localdev build (requires VERSION != latest)"
 	@echo "  publish-only   - Push existing single-arch localdev image (requires VERSION != latest)"
-	@echo "  publish-full   - Refuses: localfull ':latest' is CI-only (localfull is amd64-only)"
 	@echo "  publish-full-local - Push current platform localfull build (requires VERSION != latest)"
-	@echo "  publish-all    - Refuses: both ':latest' tags are CI-only"
 	@echo ""
 	@echo "Note: ':latest' is published by GitHub Actions only (multi-arch for localdev,"
-	@echo "      amd64 for localfull). For a local push, use publish-local/publish-full-local"
-	@echo "      with an explicit VERSION."
+	@echo "      amd64 for localfull). 'publish' builds from origin/main, so it requires a"
+	@echo "      clean tree pushed to main. For a local image, just 'make build'/'make build-full'."
 	@echo ""
 	@echo "Pull targets:"
 	@echo "  pull           - Pull localdev from $(IMAGE_DEV):$(VERSION)"
@@ -148,15 +148,40 @@ publish-only:
 	podman push "$(IMAGE_DEV):$(VERSION)"
 	@echo "Pushed $(IMAGE_DEV):$(VERSION) (single-arch, current platform)"
 
-# No build prerequisite: this target always fails, so building first would burn a
-# full image build before refusing to push.
-publish:
-	@echo "ERROR: multi-arch localdev is published by GitHub Actions only."
-	@echo "See: .github/workflows/publish-multiarch.yml"
-	@echo ""
-	@echo "To publish just your current platform, use: make publish-local VERSION=v1.0.0-$(TARGETARCH)"
-	@echo "To trigger the GitHub Actions build: git push origin main"
-	@exit 1
+GH_WORKFLOW := publish-multiarch.yml
+
+# 'gh workflow run' builds from origin/main, NOT the working tree. Publishing with
+# uncommitted or unpushed changes would ship an image that silently does not match
+# your checkout, so require the two to agree instead of warning after the fact.
+publish-preflight:
+	@command -v gh >/dev/null 2>&1 || { echo "ERROR: 'gh' not found -- install the GitHub CLI to publish."; exit 1; }
+	@gh auth status >/dev/null 2>&1 || { echo "ERROR: 'gh' is not logged in -- run: gh auth login"; exit 1; }
+	@if [ "$(VERSION)" != "latest" ]; then \
+		echo "ERROR: $(GH_WORKFLOW) only publishes ':latest'; VERSION=$(VERSION) would be silently ignored."; \
+		echo "For a tagged single-arch push, use: make publish-local VERSION=$(VERSION)"; \
+		exit 1; \
+	fi
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "ERROR: working tree is dirty, and CI builds from origin/main -- commit and push first:"; \
+		git status --short; \
+		exit 1; \
+	fi
+	@git fetch --quiet origin main
+	@if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/main)" ]; then \
+		echo "ERROR: HEAD does not match origin/main -- CI would build different code than you have."; \
+		echo "Run: git push origin main"; \
+		exit 1; \
+	fi
+
+# One workflow run publishes both images (it has a build+merge job pair per image),
+# so these three targets all trigger the same run rather than pretending to differ.
+publish publish-full publish-all: publish-preflight
+	@echo "Triggering $(GH_WORKFLOW) on origin/main ($$(git rev-parse --short HEAD))..."
+	@echo "Publishes $(IMAGE_DEV):latest (multi-arch) and $(IMAGE_FULL):latest (amd64)."
+	gh workflow run $(GH_WORKFLOW)
+	@echo "Waiting for the run to register..."
+	@sleep 6
+	@gh run watch "$$(gh run list --workflow=$(GH_WORKFLOW) --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 
 publish-multiarch-manual: build
 	@echo "Building multi-arch manifest for $(IMAGE_DEV):$(VERSION)..."
@@ -196,17 +221,6 @@ publish-full-local: build-full
 	podman push "$(IMAGE_FULL):$(VERSION)"
 	@echo "Published $(IMAGE_FULL):$(VERSION) (single-arch, current platform)"
 
-# localfull is amd64-only, so there is no multi-arch manifest at stake here -- the
-# refusal is about ':latest' being CI-owned. No build prerequisite: this target
-# always fails, so building first would burn a full image build before refusing.
-publish-full:
-	@echo "ERROR: ':latest' for localfull is published by GitHub Actions only."
-	@echo "See: .github/workflows/publish-multiarch.yml"
-	@echo ""
-	@echo "To publish just your current platform, use: make publish-full-local VERSION=v1.0.0-$(TARGETARCH)"
-	@echo "To trigger the GitHub Actions build: git push origin main"
-	@exit 1
-
 # localfull is amd64-only (never used on arm64/RPi), so there is no multi-arch
 # manifest to build here -- this just builds and pushes the amd64 image.
 publish-full-multiarch-manual: build-full
@@ -220,15 +234,6 @@ publish-full-multiarch-manual: build-full
 	else \
 		echo "Published $(IMAGE_FULL):$(VERSION) (amd64)"; \
 	fi
-
-# Its own message rather than delegating to publish/publish-full, which would only
-# report whichever image it happened to fail on first.
-publish-all:
-	@echo "ERROR: ':latest' for localdev and localfull is published by GitHub Actions only."
-	@echo "See: .github/workflows/publish-multiarch.yml"
-	@echo ""
-	@echo "To trigger the GitHub Actions build: git push origin main"
-	@exit 1
 
 pull:
 	@echo "Pulling $(IMAGE_DEV):$(VERSION)..."
