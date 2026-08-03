@@ -13,7 +13,7 @@ localdev
 
 That launches the container with your current directory mounted read-write as the
 workspace at `/<directory-name>`. Your global agent configs (`~/.claude`,
-`~/.opencode`, `~/.pi`, `~/.kit`), SSH keys, and forwarded SSH agent are mounted
+`~/.opencode`, `~/.pi`, `~/.omp`, `~/.kit`), SSH keys, and forwarded SSH agent are mounted
 automatically. Three launchers are available:
 
 - **`localdev`** - lightweight container, isolated networking (default)
@@ -184,7 +184,7 @@ Two container variants are available:
 #### Go (v1.25.0)
 - Full Go toolchain with proper GOPATH configuration
 - Development tools: goimports, godoc, gofumpt, govulncheck
-- Linters: golangci-lint, staticcheck
+- Linters: golangci-lint (v2.12.2, pinned release tarball w/ SHA-256 verification), staticcheck
 - Debugging: Delve (dlv)
 - Code generation: wire, gomodifytags, impl, gotests
 - Mock generation: mockgen
@@ -212,6 +212,8 @@ Two container variants are available:
   - Convenient alias: `clauded` (runs with `--dangerously-skip-permissions`)
   - Alternative alias: `copilotd` (runs with `--allow-all-tools`)
 - **GitHub Copilot CLI** (`@github/copilot`)
+- **oh-my-pi** (`omp`) - terminal coding agent, prebuilt binary in `~/.local/bin`
+  - Global `~/.omp` configuration (config, skills, credential db) is mounted from the host
 
 ### Development Tools
 - **Version Control**: Git, GitHub CLI (gh)

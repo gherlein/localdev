@@ -88,6 +88,22 @@ else
   echo "Info: $HOME/.pi could not be created, skipping mount" >&2
 fi
 
+# Handle .omp directory mount (oh-my-pi agent config, skills, and credential db)
+mkdir -p "$HOME/.omp" 2>/dev/null || true
+OMP_MOUNT=()
+if [[ -d "$HOME/.omp" ]]; then
+  if [[ -r "$HOME/.omp" ]]; then
+    OMP_MOUNT=("-v" "$HOME/.omp:/home/developer/.omp:rw")
+    echo "Mounting (read-write): $HOME/.omp -> /home/developer/.omp" >&2
+    MOUNTS_CONTENT+="$HOME/.omp -> /home/developer/.omp (read-write)\n"
+  else
+    echo "Warning: $HOME/.omp exists but is not readable, skipping mount" >&2
+    ((MOUNT_ERRORS++))
+  fi
+else
+  echo "Info: $HOME/.omp could not be created, skipping mount" >&2
+fi
+
 # Handle pi-agent directory mount (symlink target for .pi config)
 PI_AGENT_MOUNT=()
 if [[ -d "$HOME/pi-agent" ]]; then
@@ -260,6 +276,7 @@ podman run -it --rm \
   "${OPENCODE_MOUNT[@]}" \
   "${PI_MOUNT[@]}" \
   "${PI_AGENT_MOUNT[@]}" \
+  "${OMP_MOUNT[@]}" \
   "${KIT_MOUNT[@]}" \
   "${KIT_YML_MOUNT[@]}" \
   "${HOST_BIN_MOUNT[@]}" \

@@ -30,6 +30,7 @@ RESERVED_TARGETS=(
   /home/developer/.opencode
   /home/developer/.pi
   /home/developer/pi-agent
+  /home/developer/.omp
   /home/developer/.kit
   /home/developer/.kit.yml
   /home/developer/bin

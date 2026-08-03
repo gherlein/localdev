@@ -271,6 +271,13 @@ RUN for i in 1 2 3; do \
 # Add uv to PATH
 ENV PATH="/home/developer/.local/bin:${PATH}"
 
+# Install oh-my-pi (omp) coding agent into ~/.local/bin.
+# --binary is explicit: the installer's default path would fall back to a bun
+# source build, and this image has no bun. The prebuilt glibc releases cover
+# both linux-x64 and linux-arm64, matching the image's target platforms.
+RUN curl -fsSL https://omp.sh/install | sh -s -- --binary && \
+    omp --version
+
 # Add the host-mounted ~/bin to PATH at the container level so it is available to
 # ALL shells -- login, non-login, and the non-interactive shells that AI agents use
 # to run commands (these never source /etc/bash.bashrc, which is why tools like
@@ -283,9 +290,27 @@ RUN /home/developer/.local/bin/uv tool install weasyprint
 
 # Install essential Go tools only
 RUN go install golang.org/x/tools/cmd/goimports@latest && \
-    go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest && \
     go install github.com/go-delve/delve/cmd/dlv@latest && \
     go install github.com/mark3labs/kit/cmd/kit@latest
+
+# Install golangci-lint from the pinned release tarball with checksum
+# verification. NOT `go install`: the v2 line lives at module path
+# .../golangci-lint/v2/..., so `@latest` on the old path silently resolves to
+# v1.64.x. Installed to ~/.local/bin, which precedes $GOPATH/bin on PATH.
+ARG GOLANGCI_LINT_VERSION=2.12.2
+RUN set -euo pipefail && \
+    ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" && \
+    A="golangci-lint-${GOLANGCI_LINT_VERSION}-linux-${ARCH}" && \
+    SUMS="golangci-lint-${GOLANGCI_LINT_VERSION}-checksums.txt" && \
+    BASE="https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}" && \
+    mkdir -p "$HOME/.local/bin" /tmp/golangci && cd /tmp/golangci && \
+    curl -fsSL -O "${BASE}/${A}.tar.gz" && \
+    curl -fsSL -O "${BASE}/${SUMS}" && \
+    grep " ${A}.tar.gz\$" "${SUMS}" | sha256sum -c - && \
+    tar -xzf "${A}.tar.gz" "${A}/golangci-lint" && \
+    install -m 755 "${A}/golangci-lint" "$HOME/.local/bin/" && \
+    cd /home/developer && rm -rf /tmp/golangci && \
+    golangci-lint --version
 
 # Install gofi UniFi utilities (gofips, gofimac). The module path declared in
 # go.mod (github.com/unifi-go/gofi) does not match the public repo, so a plain
