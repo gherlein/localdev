@@ -214,6 +214,9 @@ Two container variants are available:
 - **GitHub Copilot CLI** (`@github/copilot`)
 - **oh-my-pi** (`omp`) - terminal coding agent, prebuilt binary in `~/.local/bin`
   - Global `~/.omp` configuration (config, skills, credential db) is mounted from the host
+  - When `~/.omp/agent/config.yml` is a stow symlink into `~/dotfiles`, it resolves: the
+    launchers mount `~/dotfiles` at both `/external/dotfiles` (for stow) and the host's own
+    `~/dotfiles` path (so relative stow symlinks in mounted config dirs are not left dangling)
 
 ### Development Tools
 - **Version Control**: Git, GitHub CLI (gh)

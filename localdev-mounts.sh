@@ -37,6 +37,7 @@ RESERVED_TARGETS=(
   /home/developer/.npm
   /home/developer/.ssh
   /home/developer/mounts
+  /home/developer/dotfiles
   /ssh-agent
   /external/dotfiles
   /usr/local/share/ca-certificates

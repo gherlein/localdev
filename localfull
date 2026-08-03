@@ -28,9 +28,18 @@ fi
 DOTFILES_MOUNT=()
 if [[ -d "$HOME/dotfiles" ]]; then
   if [[ -r "$HOME/dotfiles" ]]; then
-    DOTFILES_MOUNT=("-v" "$HOME/dotfiles:/external/dotfiles:ro")
+    # Mounted at two paths on purpose. /external/dotfiles is what the shell's stow
+    # loop reads. The second mount at the host's own ~/dotfiles path is what makes
+    # stow symlinks that ALREADY exist inside the mounted agent config dirs resolve:
+    # stow writes them relative (e.g. ~/.omp/agent/config.yml ->
+    # ../../dotfiles/omp/.omp/agent/config.yml), so without a ~/dotfiles in the
+    # container they dangle and the agent silently starts with no config.
+    DOTFILES_MOUNT=("-v" "$HOME/dotfiles:/external/dotfiles:ro" \
+                    "-v" "$HOME/dotfiles:/home/developer/dotfiles:ro")
     echo "Mounting (read-only):  $HOME/dotfiles -> /external/dotfiles" >&2
+    echo "Mounting (read-only):  $HOME/dotfiles -> /home/developer/dotfiles" >&2
     MOUNTS_CONTENT+="$HOME/dotfiles -> /external/dotfiles (read-only)\n"
+    MOUNTS_CONTENT+="$HOME/dotfiles -> /home/developer/dotfiles (read-only)\n"
   else
     echo "Warning: $HOME/dotfiles exists but is not readable, skipping mount" >&2
     ((MOUNT_ERRORS++))
