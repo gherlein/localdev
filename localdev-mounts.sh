@@ -33,6 +33,7 @@ RESERVED_TARGETS=(
   /home/developer/.omp
   /home/developer/.kit
   /home/developer/.kit.yml
+  /home/developer/.goprojdex
   /home/developer/bin
   /home/developer/.npm
   /home/developer/.ssh
@@ -435,7 +436,7 @@ USAGE:
 
 Launches a containerized development environment with the current directory
 mounted read-write as the workspace at /<current-dir-name>. Your global agent
-configs (~/.claude, ~/.opencode, ~/.pi, ~/.kit), SSH keys, forwarded SSH agent,
+configs (~/.claude, ~/.opencode, ~/.pi, ~/.kit, ~/.goprojdex), SSH keys, forwarded SSH agent,
 and any extra TLS trust anchors installed on the host are mounted automatically.
 
 MOUNT ARGUMENTS (extra host folders, all optional):

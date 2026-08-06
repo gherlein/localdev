@@ -13,7 +13,7 @@ localdev
 
 That launches the container with your current directory mounted read-write as the
 workspace at `/<directory-name>`. Your global agent configs (`~/.claude`,
-`~/.opencode`, `~/.pi`, `~/.omp`, `~/.kit`), SSH keys, and forwarded SSH agent are mounted
+`~/.opencode`, `~/.pi`, `~/.omp`, `~/.kit`, `~/.goprojdex`), SSH keys, and forwarded SSH agent are mounted
 automatically. Three launchers are available:
 
 - **`localdev`** - lightweight container, isolated networking (default)
@@ -183,7 +183,7 @@ Two container variants are available:
 
 #### Go (v1.25.0)
 - Full Go toolchain with proper GOPATH configuration
-- Development tools: goimports, godoc, gofumpt, govulncheck
+- Development tools: gopls (language server), goimports, godoc, gofumpt, govulncheck
 - Linters: golangci-lint (v2.12.2, pinned release tarball w/ SHA-256 verification), staticcheck
 - Debugging: Delve (dlv)
 - Code generation: wire, gomodifytags, impl, gotests

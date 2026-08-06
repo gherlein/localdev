@@ -152,6 +152,22 @@ if [[ -f "$HOME/.kit.yml" ]]; then
   fi
 fi
 
+# Handle .goprojdex directory mount (Go project index shared with the host)
+mkdir -p "$HOME/.goprojdex" 2>/dev/null || true
+GOPROJDEX_MOUNT=()
+if [[ -d "$HOME/.goprojdex" ]]; then
+  if [[ -r "$HOME/.goprojdex" ]]; then
+    GOPROJDEX_MOUNT=("-v" "$HOME/.goprojdex:/home/developer/.goprojdex:rw")
+    echo "Mounting (read-write): $HOME/.goprojdex -> /home/developer/.goprojdex" >&2
+    MOUNTS_CONTENT+="$HOME/.goprojdex -> /home/developer/.goprojdex (read-write)\n"
+  else
+    echo "Warning: $HOME/.goprojdex exists but is not readable, skipping mount" >&2
+    ((MOUNT_ERRORS++))
+  fi
+else
+  echo "Info: $HOME/.goprojdex could not be created, skipping mount" >&2
+fi
+
 # Handle npm cache directory mount for faster npx (Claude Code auto-updates)
 NPM_CACHE_DIR="$HOME/.npm-cache-localdev"
 mkdir -p "$NPM_CACHE_DIR" 2>/dev/null || true
@@ -252,6 +268,7 @@ podman run -it --rm \
   "${OMP_MOUNT[@]}" \
   "${KIT_MOUNT[@]}" \
   "${KIT_YML_MOUNT[@]}" \
+  "${GOPROJDEX_MOUNT[@]}" \
   "${NPM_CACHE_MOUNT[@]}" \
   "${CA_CERT_MOUNT[@]}" \
   "${VOLUME_MOUNTS[@]}" \

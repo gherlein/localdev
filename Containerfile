@@ -290,6 +290,7 @@ RUN /home/developer/.local/bin/uv tool install weasyprint
 
 # Install essential Go tools only
 RUN go install golang.org/x/tools/cmd/goimports@latest && \
+    go install golang.org/x/tools/gopls@latest && \
     go install github.com/go-delve/delve/cmd/dlv@latest && \
     go install github.com/mark3labs/kit/cmd/kit@latest
 

@@ -348,6 +348,7 @@ RUN /home/developer/.local/bin/uv tool install weasyprint
 # Install Go development tools and linters (split into groups for better reliability)
 # go clean -cache after each group to avoid filling disk with build artifacts
 RUN go install golang.org/x/tools/cmd/goimports@latest && \
+    go install golang.org/x/tools/gopls@latest && \
     go install golang.org/x/tools/cmd/godoc@latest && \
     go install mvdan.cc/gofumpt@latest && \
     go install golang.org/x/vuln/cmd/govulncheck@latest && \

@@ -155,6 +155,22 @@ if [[ -f "$HOME/.kit.yml" ]]; then
   fi
 fi
 
+# Handle .goprojdex directory mount (Go project index shared with the host)
+mkdir -p "$HOME/.goprojdex" 2>/dev/null || true
+GOPROJDEX_MOUNT=()
+if [[ -d "$HOME/.goprojdex" ]]; then
+  if [[ -r "$HOME/.goprojdex" ]]; then
+    GOPROJDEX_MOUNT=("-v" "$HOME/.goprojdex:/home/developer/.goprojdex:rw")
+    echo "Mounting (read-write): $HOME/.goprojdex -> /home/developer/.goprojdex" >&2
+    MOUNTS_CONTENT+="$HOME/.goprojdex -> /home/developer/.goprojdex (read-write)\n"
+  else
+    echo "Warning: $HOME/.goprojdex exists but is not readable, skipping mount" >&2
+    ((MOUNT_ERRORS++))
+  fi
+else
+  echo "Info: $HOME/.goprojdex could not be created, skipping mount" >&2
+fi
+
 # Handle SSH keys mount so git SSH operations (and plugin installs) work inside the container.
 # The dotfiles gitconfig rewrites https://github.com/ to ssh://, so SSH keys must be present.
 # Mounted read-only to prevent container writes from affecting host keys.
@@ -288,6 +304,7 @@ podman run -it --rm \
   "${OMP_MOUNT[@]}" \
   "${KIT_MOUNT[@]}" \
   "${KIT_YML_MOUNT[@]}" \
+  "${GOPROJDEX_MOUNT[@]}" \
   "${HOST_BIN_MOUNT[@]}" \
   "${NPM_CACHE_MOUNT[@]}" \
   "${CA_CERT_MOUNT[@]}" \
