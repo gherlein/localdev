@@ -12,8 +12,8 @@ localdev
 ```
 
 That launches the container with your current directory mounted read-write as the
-workspace at `/<directory-name>`. Your global agent configs (`~/.claude`,
-`~/.opencode`, `~/.pi`, `~/.omp`, `~/.kit`, `~/.goprojdex`), SSH keys, and forwarded SSH agent are mounted
+workspace at `/<directory-name>`. Your global agent configs (`~/.claude` and
+`~/.claude.json`, `~/.opencode`, `~/.pi`, `~/.omp`, `~/.kit`, `~/.goprojdex`), SSH keys, and forwarded SSH agent are mounted
 automatically. Three launchers are available:
 
 - **`localdev`** - lightweight container, isolated networking (default)
@@ -21,6 +21,29 @@ automatically. Three launchers are available:
 - **`localfull`** - full-featured container (Java, Atlassian CLI, multiple Node versions)
 
 Run `localdev -h` for full usage.
+
+### Claude Code state: shared or isolated
+
+Claude Code keeps its state in **two** places, and both are mounted, because both are needed for a login to survive a container restart:
+
+| Path | Holds |
+|------|-------|
+| `~/.claude/` | credentials, history, settings, plugin cache and registry |
+| `~/.claude.json` | account linkage, onboarding state, per-project state |
+
+The second is a *file* at the root of your home directory, not inside the first. Mounting only the directory leaves `.claude.json` absent on every start, so Claude Code sees no linked account and prompts for login each launch — even though the credential is sitting in the mounted directory unused.
+
+By default both come from your own `$HOME`, so the container shares state with the host. That is convenient: your plugins and your login are immediately available inside.
+
+It has a cost, though. Host and container run different Claude Code builds against one mutable registry, and they can reset each other's state — a container session emptying the host's `installed_plugins.json`, disabling its plugins, has been observed. If that matters to you, point `LOCALDEV_CLAUDE_STATE` at a directory used only by containers:
+
+```bash
+export LOCALDEV_CLAUDE_STATE="$HOME/.localdev-claude"
+```
+
+The launcher then mounts `$LOCALDEV_CLAUDE_STATE/.claude` and `$LOCALDEV_CLAUDE_STATE/.claude.json`, creating them on first use. The container gets its own credential and plugin state and cannot damage the host's. The cost is one extra login, and that plugins must be provisioned separately in that directory — for private plugin marketplaces the container may not be able to reach them at all, in which case copy the relevant `plugins/marketplaces/` and `plugins/cache/` subtrees across from your host.
+
+The startup banner says which mode is in effect — `(shared with host)` or `(isolated from host)`.
 
 ### Mounting extra folders
 
