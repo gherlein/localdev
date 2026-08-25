@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # localdev-mounts.sh - shared mount-collection logic for the localdev launchers.
 #
 # Sourced by localdev, localdevnet, and localfull. The single entry point
@@ -18,6 +18,30 @@
 # LOCALDEV_MOUNTS environment variable, and a .localdev-mounts.toml file in the
 # launch directory. Every mount claims one container-side target; two mounts
 # resolving to the same target is always fatal.
+
+# This library uses associative arrays (declare -A) for target-collision detection, so
+# it requires bash 4.0+. macOS still ships bash 3.2.57 as /bin/bash, which does not have
+# them. Under 3.2 the failure is silent and wrong rather than loud: `declare -A` fails,
+# USED_TARGETS degrades to an indexed array, subscript expansion is evaluated as
+# arithmetic, and .localdev-mounts.toml entries are dropped without a word -- so the
+# container comes up missing mounts the user believes are present. Fail loudly instead.
+#
+# The launchers use `#!/usr/bin/env bash` so a PATH-resolved bash 4+ (e.g. Homebrew's) is
+# preferred over /bin/bash. This check catches the case where none is available, or where
+# a script is invoked explicitly as `/bin/bash localdev`.
+if [[ -z "${BASH_VERSINFO[0]:-}" || "${BASH_VERSINFO[0]}" -lt 4 ]]; then
+  echo "Error: the localdev launchers require bash 4.0 or newer." >&2
+  echo "       Running under: ${BASH_VERSION:-unknown (not bash?)}" >&2
+  echo "       Interpreter:   ${BASH:-unknown}" >&2
+  echo "" >&2
+  echo "       macOS ships bash 3.2 as /bin/bash, which lacks associative arrays." >&2
+  echo "       Without them, .localdev-mounts.toml entries are silently dropped." >&2
+  echo "" >&2
+  echo "       Fix: install a modern bash and make sure it precedes /bin/bash on PATH:" >&2
+  echo "         brew install bash" >&2
+  echo "       Then invoke the launcher by name ('localdev'), not as '/bin/bash localdev'." >&2
+  exit 1
+fi
 
 MOUNT_FILE_NAME=".localdev-mounts.toml"
 

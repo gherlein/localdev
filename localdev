@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # localdev launcher - lightweight container (no Java, single Node LTS) - DEFAULT
 
 DIR_NAME=$(basename "$(pwd)")
