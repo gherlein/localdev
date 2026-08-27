@@ -233,6 +233,23 @@ Two container variants are available:
 
 This project uses Podman instead of Docker for license compatibility and rootless container support.
 
+### bash 4.0 or newer — macOS users must install this
+
+The launcher scripts use associative arrays, so they require **bash 4.0+**. macOS still ships bash **3.2.57** as `/bin/bash` (it has been frozen there since 2007 for licensing reasons), which is not sufficient.
+
+```bash
+brew install bash
+```
+
+Make sure the new bash precedes `/bin/bash` on your `PATH` — Homebrew's default prefix does this already. The launchers use `#!/usr/bin/env bash`, so invoking them **by name** picks up the right interpreter:
+
+```bash
+localdev            # correct — resolves bash via PATH
+/bin/bash localdev  # wrong — forces macOS's bash 3.2
+```
+
+If no suitable bash is found, the launcher aborts with a message naming the version and interpreter it found. Linux distributions ship bash 4+ or 5+ and need nothing here.
+
 ### Install Podman
 
 ```bash
