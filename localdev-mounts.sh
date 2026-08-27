@@ -563,3 +563,64 @@ collect_mounts() {
   _process_env_mounts
   _process_file_mounts "/${dirname}"
 }
+
+# configure_claude_state mounts the host's Claude Code state into the container.
+#
+# Claude Code keeps its state in two places, and BOTH must be mounted or login does not
+# survive a container restart:
+#
+#   ~/.claude/          directory: credentials (.credentials.json), history, settings,
+#                       plugin cache and registry
+#   ~/.claude.json      FILE at HOME root: account linkage, onboarding and project state
+#
+# Mounting only the directory -- which is what this used to do -- leaves .claude.json
+# absent on every start, so Claude Code sees no linked account and prompts for login even
+# though .credentials.json is sitting in the mounted directory unused.
+#
+# LOCALDEV_CLAUDE_STATE selects which host directory supplies that pair (default $HOME):
+#
+#   shared (default)   The host's own state. Convenient -- host plugins and login are
+#                      immediately available -- but host and container run different
+#                      Claude Code builds against one mutable registry and can reset each
+#                      other's state. A container session has been observed emptying the
+#                      host's installed_plugins.json.
+#
+#   isolated           Point LOCALDEV_CLAUDE_STATE at a directory used only by containers
+#                      (e.g. ~/.localdev-claude). The container gets its own credential and
+#                      plugin state, and cannot damage the host's. Costs one extra login.
+#
+# Sets: CLAUDE_MOUNT.  Appends to: MOUNTS_CONTENT
+configure_claude_state() {
+  local state="${LOCALDEV_CLAUDE_STATE:-$HOME}"
+  local dir="$state/.claude"
+  local json="$state/.claude.json"
+  CLAUDE_MOUNT=()
+
+  mkdir -p "$dir" 2>/dev/null || true
+  if [[ ! -d "$dir" || ! -r "$dir" ]]; then
+    echo "Warning: $dir is missing or unreadable; Claude Code state not mounted" >&2
+    ((MOUNT_ERRORS++))
+    return 0
+  fi
+
+  # podman creates a DIRECTORY when bind-mounting a path that does not exist, which would
+  # make Claude Code fail on a directory where it expects a JSON file. Seed it instead.
+  if [[ ! -e "$json" ]]; then
+    printf '{}\n' > "$json" 2>/dev/null || true
+  fi
+
+  CLAUDE_MOUNT=("-v" "$dir:/home/developer/.claude:rw")
+  MOUNTS_CONTENT+="$dir -> /home/developer/.claude (read-write)\n"
+  if [[ -f "$json" && -r "$json" ]]; then
+    CLAUDE_MOUNT+=("-v" "$json:/home/developer/.claude.json:rw")
+    MOUNTS_CONTENT+="$json -> /home/developer/.claude.json (read-write)\n"
+  else
+    echo "Warning: $json unusable; login will not persist across container restarts" >&2
+  fi
+
+  if [[ "$state" == "$HOME" ]]; then
+    echo "Mounting (read-write): $dir + .claude.json (shared with host)" >&2
+  else
+    echo "Mounting (read-write): $dir + .claude.json (isolated from host)" >&2
+  fi
+}

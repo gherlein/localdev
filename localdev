@@ -46,24 +46,10 @@ if [[ -d "$HOME/dotfiles" ]]; then
   fi
 fi
 
-# Handle .claude directory mount (native location for Claude Code global config)
-mkdir -p "$HOME/.claude" 2>/dev/null || true
-CLAUDE_MOUNT=()
-if [[ -d "$HOME/.claude" ]]; then
-  if [[ -r "$HOME/.claude" ]]; then
-    # Plugins (~/.claude/plugins) are intentionally shared via this bind, NOT isolated in a
-    # named volume. The entrypoint symlinks HOST_HOME -> /home/developer so the host's absolute
-    # plugin install paths resolve inside the container. Do not re-add a separate plugins volume.
-    CLAUDE_MOUNT=("-v" "$HOME/.claude:/home/developer/.claude:rw")
-    echo "Mounting (read-write): $HOME/.claude -> /home/developer/.claude" >&2
-    MOUNTS_CONTENT+="$HOME/.claude -> /home/developer/.claude (read-write)\n"
-  else
-    echo "Warning: $HOME/.claude exists but is not readable, skipping mount" >&2
-    ((MOUNT_ERRORS++))
-  fi
-else
-  echo "Info: $HOME/.claude could not be created, skipping mount" >&2
-fi
+# Claude Code state: mounts both ~/.claude and ~/.claude.json (both are required for
+# login to persist). Honours LOCALDEV_CLAUDE_STATE to isolate container state from the
+# host's -- see configure_claude_state in localdev-mounts.sh.
+configure_claude_state
 
 # Handle .opencode directory mount (native location for opencode global config)
 mkdir -p "$HOME/.opencode" 2>/dev/null || true
