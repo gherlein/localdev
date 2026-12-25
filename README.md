@@ -1221,3 +1221,12 @@ When modifying the container:
 2. Keep memory-intensive operations batched (see npm installs)
 3. Update this README with new features
 4. Maintain the security-first approach
+
+## Write-ups
+
+I wrote about this on my blog:
+
+- [A Chainsaw at an Axe-Chopping Contest: My Current Agentic Loop](https://blog.herlein.com/post/my-current-agentic-loop/)
+- [2025 In Review: The Year AI Changed Everything](https://blog.herlein.com/post/2025-in-review/)
+- [Putting Claude in Container Jail: My localdev Setup](https://blog.herlein.com/post/localdev-container-jail/)
+- [Using Claude Code to Build gocat](https://blog.herlein.com/post/claude-code-gocat/)
